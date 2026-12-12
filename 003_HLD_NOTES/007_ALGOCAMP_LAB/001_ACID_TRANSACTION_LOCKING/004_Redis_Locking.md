@@ -1,43 +1,60 @@
-# 004 · Distributed locking with Redis
+# 004 · A simple Redis lock for bank transfers
 
 [Trace](#trace) · [Design](#design) · [Build](#build) · [Run](#run) · [Experiment](#experiment) · [Review](#review)
 
 ## Trace
 
-**Can two application instances reject overlapping transfers early and still protect balances if a Redis lease expires?**
-
-A has **100 RON**. Teller 1 sends 80 to B. Teller 2 tries to send 80 to C. Follow the case where teller 1 wins.
+**Two apps try to spend 80 RON from the same 100 RON account.** App 1 sends money from A to B. App 2 tries to send money from A to C while App 1 is working.
 
 ```mermaid
 flowchart TD
-    A["App 1 holds leases for A and B"] --> B{"App 2 requests A"}
-    B -->|Lease active| C["409 · busy before MySQL"]:::stop
-    B -->|Lease expired| D["App 2 acquires A and C"]:::wait
-    D --> E["MySQL waits for App 1 to commit"]
-    E --> F["A has 20 · reject debit of 80"]:::stop
-    classDef good fill:#dcfce7,stroke:#15803d,color:#14532d
-    classDef stop fill:#fee2e2,stroke:#be123c,color:#881337
-    classDef wait fill:#fef3c7,stroke:#b45309,color:#78350f
+    A["Transfer request"] --> B{"Can we lock the source account?"}
+    B -->|No| C["409 · Account busy"]:::busy
+    B -->|Yes| D["Call TransferService"]
+    D --> E["MySQL commits or rolls back"]
+    E --> F["Release the Redis lock"]:::done
+    classDef busy fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d
+    classDef done fill:#dcfce7,stroke:#15803d,color:#14532d
 ```
 
-**Redis can refuse work early. MySQL protects the balance.** Each application asks for one lease per account. Both requests touch A, even though their destinations differ.
+### The whole idea in one method
 
-| Time in the expiry drill | App 1 | App 2 |
-|---|---|---|
-| 0 s | Acquires A and B, locks MySQL rows | Idle |
-| About 15 s | Redis leases expire during the pause | Can now acquire A |
-| 16 s | Still holds MySQL locks | Acquires A and C, waits on MySQL |
-| About 20 s | Commits, releases only matching tokens | Reads 20 and refuses 80 |
+This is the method inside RedisGate. Step 13 includes the full class.
 
-**Predict the failure.** What if App 1 deletes App 2’s new lease? Another caller could enter early. The Lua release script checks the owner token and deletes in one operation.
+```java
+public void send(Transfer transfer) {
+    Lock lock = locks.obtain("account:" + transfer.getSource());
 
-| Layer | Responsibility |
+    if (!lock.tryLock()) {
+        throw new IllegalStateException("Account busy");
+    }
+
+    try {
+        service.send(transfer);
+    } finally {
+        release(lock);
+    }
+}
+```
+
+| Call | What it does |
 |---|---|
-| RedisGate | Acquire lower ID first, then higher ID. Release in reverse order. |
-| TransferService | Commit or roll back before returning to the gate. |
-| MySQL | Lock rows, check funds and store the receipt atomically. |
+| `obtain(...)` | Gets a lock object for the sender. No lock is held yet. |
+| `tryLock()` | Attempts once. If another caller owns it, return 409 without waiting for release. |
+| `service.send(...)` | Spring starts the database transaction and finishes it before returning to the gate. |
+| `finally` | Always attempts release after successful acquisition, even if the transfer fails. |
 
-A token protects release. It cannot stop a paused writer from resuming. One Redis instance gives no failover guarantee.
+### Dry run
+
+| Step | App 1 · port 8084 | App 2 · port 8094 |
+|---|---|---|
+| 1 | Locks sender A | — |
+| 2 | Checks A and B in MySQL | Tries to lock sender A |
+| 3 | Still working | Gets 409 before touching MySQL |
+| 4 | Commits A = 20, B = 130 | C stays at 0 |
+| 5 | Releases A | A new attempt now sees insufficient funds |
+
+**Scope.** Redis checks the sender only. A → B and A → C compete for the same key. A → B and B → A use different keys. MySQL still locks both rows in ascending ID order and checks the balance. This also protects funds if the Redis lease expires.
 
 ## Design
 
@@ -50,12 +67,12 @@ sequenceDiagram
     participant U as Teller 2
     participant R as Redis
     participant D as MySQL
-    T->>R: Acquire accounts 1 and 2
+    T->>R: Try sender 1 and succeed
     T->>D: Lock rows and check funds
     U->>R: Try account 1
     R-->>U: Busy
     T->>D: Commit transfer
-    T->>R: Compare token and delete
+    T->>R: Release sender 1
 ```
 
 </details>
@@ -67,7 +84,7 @@ sequenceDiagram
 classDiagram
     TransferController ..> Transfer : validates
     TransferController --> RedisGate
-    RedisGate --> StringRedisTemplate : leases
+    RedisGate --> RedisLockRegistry : sender lock
     RedisGate --> TransferService : calls proxy
     TransferService --> Accounts : loads
     Accounts ..> Account : manages
@@ -104,6 +121,8 @@ erDiagram
 **Using the ZIP?** Open this project folder in IntelliJ with JDK 21 and [run it](#run). For a from-scratch build, create an empty folder and expand the steps in order. Each step includes the relative path and complete file.
 
 Use Docker Compose v2 and Bash from the project root. Preview this guide on GitHub for collapsible sections and Mermaid diagrams.
+
+**Already built the previous Redis lab?** Add the Spring Integration dependency in step 02, create RedisConfig in step 12 and replace RedisGate in step 13. Keep the existing controller and transactional service. Rebuild both apps.
 
 ### Gradle
 
@@ -148,6 +167,7 @@ dependencies {
     runtimeOnly 'org.flywaydb:flyway-mysql'
     runtimeOnly 'com.mysql:mysql-connector-j'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'org.springframework.integration:spring-integration-redis'
 }
 
 tasks.named('bootJar') { archiveFileName = 'bank.jar' }
@@ -525,71 +545,78 @@ public class TransferService {
 </details>
 
 <details>
-<summary>12 · RedisGate.java</summary>
+<summary>12 · RedisConfig.java</summary>
 
-`src/main/java/bank/RedisGate.java`
+`src/main/java/bank/RedisConfig.java`
 
-The gate runs outside the database transaction. A second acquisition failure still releases the first key. The separate service bean finishes commit or rollback before control returns to the gate. The Lua script compares and deletes atomically.
+Both apps connect to the same Redis server and use the same prefix. Spring Boot provides the connection factory. The lease lasts 15,000 milliseconds. This lab uses a fixed lease without renewal.
 
 ```java
 package bank;
 
-import java.time.Duration;
-import java.util.List;
-import java.util.UUID;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.integration.redis.util.RedisLockRegistry;
+
+@Configuration
+public class RedisConfig {
+    @Bean
+    public RedisLockRegistry redisLockRegistry(RedisConnectionFactory connection) {
+        return new RedisLockRegistry(connection, "bank", 15_000L);
+    }
+}
+```
+
+</details>
+
+<details>
+<summary>13 · RedisGate.java</summary>
+
+`src/main/java/bank/RedisGate.java`
+
+Keep the transaction on TransferService. Spring Integration manages lock ownership and release. A release problem after commit must be logged separately so it does not turn a committed payment into a reported failure.
+
+```java
+package bank;
+
+import java.util.concurrent.locks.Lock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.integration.redis.util.RedisLockRegistry;
 import org.springframework.stereotype.Service;
 
 @Service
 public class RedisGate {
     private static final Logger log = LoggerFactory.getLogger(RedisGate.class);
-    private static final DefaultRedisScript<Long> RELEASE = new DefaultRedisScript<>(
-        "if redis.call('get',KEYS[1]) == ARGV[1] then " +
-        "return redis.call('del',KEYS[1]) else return 0 end", Long.class);
 
-    private final StringRedisTemplate redis;
+    private final RedisLockRegistry locks;
     private final TransferService service;
 
-    public RedisGate(StringRedisTemplate redis, TransferService service) {
-        this.redis = redis;
+    public RedisGate(RedisLockRegistry locks, TransferService service) {
+        this.locks = locks;
         this.service = service;
     }
 
-    public void send(Transfer t) {
-        long a = t.getSource(), b = t.getTarget();
-        if (a == b) throw new IllegalArgumentException("Same account");
-        String first = "bank:account:" + Math.min(a, b);
-        String second = "bank:account:" + Math.max(a, b);
-        String token = UUID.randomUUID().toString();
-        acquire(first, token);
-        try {
-            acquire(second, token);
-            try {
-                service.send(t);
-            } finally {
-                release(second, token);
-            }
-        } finally {
-            release(first, token);
-        }
-    }
+    public void send(Transfer transfer) {
+        Lock lock = locks.obtain("account:" + transfer.getSource());
 
-    private void acquire(String key, String token) {
-        if (!Boolean.TRUE.equals(redis.opsForValue()
-                .setIfAbsent(key, token, Duration.ofSeconds(15)))) {
+        if (!lock.tryLock()) {
             throw new IllegalStateException("Account busy");
         }
+
+        try {
+            service.send(transfer);
+        } finally {
+            release(lock);
+        }
     }
 
-    private void release(String key, String token) {
+    private void release(Lock lock) {
         try {
-            Long count = redis.execute(RELEASE, List.of(key), token);
-            if (!Long.valueOf(1).equals(count)) log.warn("Lease lost for {}", key);
+            lock.unlock();
         } catch (RuntimeException ex) {
-            log.warn("Release failed, relying on TTL for {}", key, ex);
+            log.error("Redis unlock failed. Check the transfer receipt before retrying.", ex);
         }
     }
 }
@@ -598,7 +625,7 @@ public class RedisGate {
 </details>
 
 <details>
-<summary>13 · TransferController.java</summary>
+<summary>14 · TransferController.java</summary>
 
 `src/main/java/bank/TransferController.java`
 
@@ -653,7 +680,7 @@ public class TransferController {
 </details>
 
 <details>
-<summary>14 · check.sh</summary>
+<summary>15 · check.sh</summary>
 
 `check.sh`
 
@@ -745,9 +772,9 @@ wait "$first"
 docker compose exec mysql mysql -ulab -plabpass bank -e 'SELECT * FROM accounts; SELECT * FROM transfers; SELECT SUM(balance) FROM accounts;'
 ```
 
-Teller 1 on 8084 holds both leases. Teller 2 on 8094 should return 409 Account busy before the first finishes. During the delay use another terminal to inspect the remaining milliseconds with `docker compose exec redis redis-cli PTTL bank:account:1`. After release expect -2 for a missing key.
+Teller 1 on 8084 holds the sender lease. Teller 2 on 8094 should return 409 Account busy before the first finishes. During the delay use another terminal to inspect the remaining milliseconds with `docker compose exec redis redis-cli PTTL bank:account:1`. After release expect -2 for a missing key.
 
-**Force expiry.** Reset the disposable volume and repeat startup with `LAB_DELAY_MS=20000`. In the race block replace `sleep 1` with `sleep 16`. The peer can now acquire Redis leases while the first transaction is still open. It waits on MySQL, then sees 20 and rejects the debit. The first owner's Lua release must leave the new owner's token alone. The lease-lost warning is expected.
+**Force expiry.** Reset the disposable volume and repeat startup with `LAB_DELAY_MS=20000`. In the race block replace `sleep 1` with `sleep 16`. The peer can now acquire the sender lease while the first transaction is still open. It waits on MySQL, then sees 20 and rejects the debit. The first app may log an unlock error because its lease expired. Check the receipt before retrying.
 
 **Redis outage.** Run `docker compose stop redis` and submit a fresh ID. Acquisition should fail before entering the service. Expect a 5xx response and no new transfer. Restore with `docker compose start redis`. An outage during release is different because the database may already have committed. Verify the receipt before any retry. This single Redis node provides no failover guarantee.
 
@@ -790,3 +817,4 @@ Restore normal behavior with `LAB_DELAY_MS=0 docker compose up -d app`. For a ro
 - [Spring Data JPA locking](https://docs.spring.io/spring-data/jpa/reference/jpa/locking.html)
 - [Spring Boot 3.5 requirements](https://docs.spring.io/spring-boot/3.5/system-requirements.html)
 - [Redis lease ownership and expiry](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/)
+- [Spring Integration Redis lock registry](https://docs.spring.io/spring-integration/reference/redis.html)
