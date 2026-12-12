@@ -1,18 +1,53 @@
 # 001 · ACID and transaction isolation
 
-[Use case](#use-case) · [Design](#design) · [Build](#build) · [Run](#run) · [Experiment](#experiment) · [Review](#review)
+[Trace](#trace) · [Design](#design) · [Build](#build) · [Run](#run) · [Experiment](#experiment) · [Review](#review)
 
-## Use case
+## Trace
 
 **What happens if the bank crashes after debiting A? Can a statement change while you are reading it?**
 
-A starts with 100 RON, B with 50 and C with 0. Transfer 25 from A to B. The only valid committed result for this request is **75 / 75 / 0**, with one transfer receipt. A failure leaves **100 / 50 / 0** and no receipt. Total funds must stay at 150. A correct total alone cannot prove that the right accounts were charged.
+Move **25 RON** from A to B. C stays at zero.
 
-| Account | Before | After debit, inside transaction | After credit | After rollback instead |
-|---|---:|---:|---:|---:|
-| A · 1 | 100 | 75 | 75 | 100 |
-| B · 2 | 50 | 50 | 75 | 50 |
-| C · 3 | 0 | 0 | 0 | 0 |
+```mermaid
+flowchart TD
+    A["A 100 · B 50"] --> B["Debit 25 and flush"]
+    B --> C{"What happens next?"}
+    C -->|Failure| D["Rollback · A 100 · B 50"]:::stop
+    C -->|Credit and receipt| E["Commit · A 75 · B 75"]:::good
+    class B wait
+    classDef good fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef stop fill:#fee2e2,stroke:#be123c,color:#881337
+    classDef wait fill:#fef3c7,stroke:#b45309,color:#78350f
+```
+
+**Flush sends SQL. Commit makes the transfer permanent.** If the application fails between debit and credit, rollback also undoes a flushed debit.
+
+### What changes between two reads?
+
+| Symptom | First read | Another transaction | Second read |
+|---|---|---|---|
+| Dirty read | 20 | Rolls back an uncommitted debit | 100 |
+| Non-repeatable read | 100 | Commits a debit of 80 | 20 |
+| Phantom read | Row 2 | Inserts matching row 3 and commits | Rows 2 and 3 |
+
+**Predict the result.** A statement reader runs the same range query twice inside one transaction. Between reads, another session tries to insert row 3.
+
+```mermaid
+flowchart TD
+    A["Read 1 · row 2"] --> B{"InnoDB isolation"}
+    B -->|READ COMMITTED| C["Insert succeeds"]
+    B -->|REPEATABLE READ| D["Insert succeeds"]
+    B -->|SERIALIZABLE| E["Insert waits"]
+    C --> F["Read 2 · rows 2 and 3"]
+    D --> G["Read 2 · row 2 from snapshot"]
+    E --> H["Read 2 · row 2 then commit"]
+    H --> I["Insert proceeds"]
+```
+
+**Watch the writer.** The last two readers see the same rows. Only the serializable reader in this exercise makes the insert wait. Use ordinary SELECTs inside an explicit transaction for this comparison.
+
+<details>
+<summary>ACID guarantees and the isolation matrix</summary>
 
 ### Four guarantees in this transfer
 
@@ -34,13 +69,38 @@ The database cannot infer that the two balance changes must cancel. The service 
 | REPEATABLE READ | Prevented | Prevented in a consistent snapshot | Hidden by the same snapshot |
 | SERIALIZABLE | Prevented | Prevented | Prevented |
 
-A **dirty read** sees an uncommitted balance that might disappear. A **non-repeatable read** sees the same account change between queries. A **phantom** changes the set matching a predicate, such as a new transfer over 10 RON. A repeatable read means the reader sees a stable result for the same row.
 
 The SQL standard permits phantoms at REPEATABLE READ. InnoDB normally uses the snapshot established by the first consistent read for subsequent plain reads at that level. Locking reads and writes can see newer data. At READ COMMITTED each consistent read gets a fresh snapshot. At SERIALIZABLE inside an explicit multi-statement transaction, ordinary reads act as shared locking reads. An indexed range can then block inserts into its gaps. A standalone autocommit SELECT cannot hold that protection across requests.
 
 The Java transfer uses SERIALIZABLE plus explicit write locks to avoid shared-to-exclusive upgrades. The separate SQL exercise isolates the effect of the level alone.
 
+</details>
+
 ## Design
+
+<details>
+<summary>Follow the transaction in time</summary>
+
+```mermaid
+sequenceDiagram
+    participant T as Teller 1
+    participant D as MySQL
+    T->>D: Lock both accounts
+    T->>D: Flush debit of 25
+    alt Failure injected
+        T->>D: Roll back
+        D-->>T: A 100 and B 50
+    else Success
+        T->>D: Credit B and insert receipt
+        T->>D: Commit
+        D-->>T: A 75 and B 75
+    end
+```
+
+</details>
+
+<details>
+<summary>See class dependencies</summary>
 
 ```mermaid
 classDiagram
@@ -51,6 +111,11 @@ classDiagram
     TransferService --> Account : debit and credit
     TransferService --> JdbcTemplate : inserts receipt
 ```
+
+</details>
+
+<details>
+<summary>See database relationships</summary>
 
 ```mermaid
 erDiagram
@@ -69,29 +134,18 @@ erDiagram
     }
 ```
 
-```mermaid
-sequenceDiagram
-    participant T as Teller 1
-    participant D as MySQL
-    T->>D: Lock both accounts
-    T->>D: Flush debit of 25
-    alt Failure injected
-        T->>D: Roll back
-        D-->>T: A 100 and B 50
-    else Success
-        T->>D: Credit B and insert receipt
-        T->>D: Commit
-        D-->>T: A 75 and B 75
-    end
-```
+</details>
 
 ## Build
 
-Start with an empty folder named `001_ACID_Isolation`. The ZIP already contains every file below. To practice from scratch, create each path in order. Alternatively use Spring Initializr with Gradle Groovy, Java 21, group bank, then replace the generated files with these and remove any extra main class. No other lab is required.
+**Using the ZIP?** Open this project folder in IntelliJ with JDK 21 and [run it](#run). For a from-scratch build, create an empty folder and expand the steps in order. Each step includes the relative path and complete file.
 
-Use Docker Desktop with Compose v2 and Bash (Git Bash on Windows). Run commands from this project's root. The first build downloads images and dependencies. Read Mermaid blocks in GitHub or a compatible Markdown preview.
+Use Docker Compose v2 and Bash from the project root. Preview this guide on GitHub for collapsible sections and Mermaid diagrams.
 
-### Step 1 · settings.gradle
+### Gradle
+
+<details>
+<summary>01 · settings.gradle</summary>
 
 `settings.gradle`
 
@@ -101,7 +155,10 @@ Each folder is a separate Gradle build. Open this folder in IntelliJ and choose 
 rootProject.name = 'bank-1'
 ```
 
-### Step 2 · build.gradle
+</details>
+
+<details>
+<summary>02 · build.gradle</summary>
 
 `build.gradle`
 
@@ -132,7 +189,12 @@ dependencies {
 tasks.named('bootJar') { archiveFileName = 'bank.jar' }
 ```
 
-### Step 3 · Dockerfile
+</details>
+
+### Containers and database
+
+<details>
+<summary>03 · Dockerfile</summary>
 
 `Dockerfile`
 
@@ -152,7 +214,10 @@ USER 10001
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
-### Step 4 · compose.yaml
+</details>
+
+<details>
+<summary>04 · compose.yaml</summary>
 
 `compose.yaml`
 
@@ -194,7 +259,10 @@ volumes:
   data:
 ```
 
-### Step 5 · application.yml
+</details>
+
+<details>
+<summary>05 · application.yml</summary>
 
 `src/main/resources/application.yml`
 
@@ -220,7 +288,10 @@ lab:
   fail: ${LAB_FAIL:false}
 ```
 
-### Step 6 · V1__bank.sql
+</details>
+
+<details>
+<summary>06 · V1__bank.sql</summary>
 
 `src/main/resources/db/migration/V1__bank.sql`
 
@@ -248,7 +319,12 @@ INSERT INTO accounts(id, balance, label) VALUES
     (1, 100.00, 'A'), (2, 50.00, 'B'), (3, 0.00, 'C');
 ```
 
-### Step 7 · BankApplication.java
+</details>
+
+### Application and domain
+
+<details>
+<summary>07 · BankApplication.java</summary>
 
 `src/main/java/bank/BankApplication.java`
 
@@ -268,7 +344,10 @@ public class BankApplication {
 }
 ```
 
-### Step 8 · Transfer.java
+</details>
+
+<details>
+<summary>08 · Transfer.java</summary>
 
 `src/main/java/bank/Transfer.java`
 
@@ -280,15 +359,42 @@ package bank;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 
-public record Transfer(
-    @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String requestId,
-    @Positive long source,
-    @Positive long target,
-    @NotNull @DecimalMin("0.01") @Digits(integer = 17, fraction = 2) BigDecimal amount
-) {}
+public class Transfer {
+    @NotNull
+    @Pattern(regexp = "[A-Za-z0-9_-]{1,64}")
+    private String requestId;
+
+    @Positive
+    private long source;
+
+    @Positive
+    private long target;
+
+    @NotNull
+    @DecimalMin("0.01")
+    @Digits(integer = 17, fraction = 2)
+    private BigDecimal amount;
+
+    public Transfer() {}
+
+    public String getRequestId() { return requestId; }
+    public void setRequestId(String requestId) { this.requestId = requestId; }
+
+    public long getSource() { return source; }
+    public void setSource(long source) { this.source = source; }
+
+    public long getTarget() { return target; }
+    public void setTarget(long target) { this.target = target; }
+
+    public BigDecimal getAmount() { return amount; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
+}
 ```
 
-### Step 9 · Account.java
+</details>
+
+<details>
+<summary>09 · Account.java</summary>
 
 `src/main/java/bank/Account.java`
 
@@ -322,7 +428,10 @@ public class Account {
 }
 ```
 
-### Step 10 · Accounts.java
+</details>
+
+<details>
+<summary>10 · Accounts.java</summary>
 
 `src/main/java/bank/Accounts.java`
 
@@ -343,7 +452,12 @@ public interface Accounts extends JpaRepository<Account, Long> {
 }
 ```
 
-### Step 11 · TransferService.java
+</details>
+
+### Transfer flow and tests
+
+<details>
+<summary>11 · TransferService.java</summary>
 
 `src/main/java/bank/TransferService.java`
 
@@ -376,7 +490,7 @@ public class TransferService {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public void send(Transfer t) {
-        long a = t.source(), b = t.target();
+        long a = t.getSource(), b = t.getTarget();
         if (a == b) throw new IllegalArgumentException("Same account");
 
         Account low = load(Math.min(a, b));
@@ -393,15 +507,15 @@ public class TransferService {
             }
         }
 
-        from.debit(t.amount());
+        from.debit(t.getAmount());
         if (fail) {
             accounts.flush();
             throw new IllegalStateException("Simulated failure");
         }
-        to.credit(t.amount());
+        to.credit(t.getAmount());
         accounts.flush();
         jdbc.update("INSERT INTO transfers(request_id, src, dst, amount) VALUES (?,?,?,?)",
-                t.requestId(), a, b, t.amount());
+                t.getRequestId(), a, b, t.getAmount());
     }
 
     private Account load(long id) {
@@ -410,7 +524,10 @@ public class TransferService {
 }
 ```
 
-### Step 12 · TransferController.java
+</details>
+
+<details>
+<summary>12 · TransferController.java</summary>
 
 `src/main/java/bank/TransferController.java`
 
@@ -462,7 +579,10 @@ public class TransferController {
 }
 ```
 
-### Step 13 · check.sh
+</details>
+
+<details>
+<summary>13 · check.sh</summary>
 
 `check.sh`
 
@@ -490,7 +610,10 @@ test "$(state)" = "75.00/75.00/150.00/1"
 echo "PASS balances, duplicate rollback, validation and insufficient funds"
 ```
 
+</details>
+
 ## Run
+
 
 ```bash
 docker compose up -d --build
@@ -515,15 +638,22 @@ SELECT SUM(balance) AS total FROM accounts;
 exit
 ```
 
-Expected balances are 75, 75 and 0, with total 150. Sending the same body again should return 409 and leave the balances unchanged. The duplicate check happens at insert time. This is duplicate prevention, not a stored response replay.
+Expected balances are 75, 75 and 0, with total 150. Sending the same body again should return 409 and leave the balances unchanged. The duplicate check happens at insert time. The API rejects duplicates without replaying the original response.
+
+<details>
+<summary>Run locally in IntelliJ</summary>
 
 **IntelliJ option.** Stop the Compose apps with `docker compose down`, run `docker compose up -d mysql`, wait for health and run BankApplication in IntelliJ. Local MySQL uses port 3311. With Gradle 8.14.3 installed you can also run `gradle bootRun`. Use the full Compose setup for the experiments below.
 
+</details>
+
 ## Experiment
+
 
 **Reset only this disposable project.** The next command permanently deletes this lab's MySQL volume. Use a fresh lab for each independent experiment. A normal `docker compose down` preserves data.
 
-### 1. Fail between debit and credit
+<details>
+<summary>1. Fail between debit and credit</summary>
 
 ```bash
 docker compose down -v
@@ -533,7 +663,10 @@ docker compose logs -f app
 
 After startup leave logs with Ctrl+C. Repeat the manual POST. Expect 409 with Simulated failure. Check the tables again. SQL logs show an UPDATE, yet A still holds 100 and there is no receipt. Reset the switch with `LAB_FAIL=false docker compose up -d app`. Wait for startup, then run `bash check.sh`. Restart MySQL with `docker compose restart mysql`, wait for health and verify the committed 75 / 75 / 0. This checks persistence across a restart. It cannot certify power-loss durability or disaster recovery.
 
-### 2. Open two independent database sessions
+</details>
+
+<details>
+<summary>2. Open two independent database sessions</summary>
 
 For the SQL labs use dedicated scratch tables so the banking records remain intact. In two terminals run the following command separately.
 
@@ -551,7 +684,10 @@ INSERT INTO statement_probe VALUES (1,5),(2,50);
 SELECT CONNECTION_ID(), @@transaction_isolation, @@autocommit;
 ```
 
-### 3. Dirty read
+</details>
+
+<details>
+<summary>3. Dirty read</summary>
 
 | Step | A | B |
 |---|---|---|
@@ -564,7 +700,10 @@ SELECT CONNECTION_ID(), @@transaction_isolation, @@autocommit;
 
 Repeat with READ COMMITTED. A sees 100 both times because B never committed.
 
-### 4. Non-repeatable read
+</details>
+
+<details>
+<summary>4. Non-repeatable read</summary>
 
 | Step | A | B |
 |---|---|---|
@@ -576,7 +715,10 @@ Repeat with READ COMMITTED. A sees 100 both times because B never committed.
 
 Repeat from step 1 with REPEATABLE READ. B commits, but A still reads 100. A new transaction sees 20. With SERIALIZABLE, B waits at step 4. Continue in A before the lock timeout, then B finishes.
 
-### 5. Phantom read and SERIALIZABLE
+</details>
+
+<details>
+<summary>5. Phantom read and SERIALIZABLE</summary>
 
 | Step | A | B |
 |---|---|---|
@@ -612,7 +754,10 @@ The optimizer may scan more rows than expected on this small table. Check `EXPLA
 
 Clean up in B after both sessions finish with `DROP TABLE statement_probe, probe;`. For a Java variant, change the annotation to `Isolation.REPEATABLE_READ` or `Isolation.READ_COMMITTED` and rebuild. The explicit write locks remain, so use the SQL exercises to observe ordinary reads without those locks.
 
+</details>
+
 ## Review
+
 
 | Interview question | Short answer |
 |---|---|
@@ -621,11 +766,16 @@ Clean up in B after both sessions finish with `DROP TABLE statement_probe, probe
 | Can a duplicate key prevent every retry problem? | It prevents another committed receipt and rolls back that debit. It does not replay the original response or detect a different payload early. |
 | What if the transfer fails after commit? | Query the receipt by request ID before retrying. Never assume a network timeout means rollback. |
 
+<details>
+<summary>Deployment, testing and troubleshooting</summary>
+
 **Before real deployment** remove the delay and failure switches, externalize secrets, enable verified TLS, authenticate callers and authorize each debit. Add immutable double-entry postings, currency rules, reconciliation, durable idempotency records with payload comparison, audit logging, alerts and tested recovery. Keep external calls outside row locks. Avoid logging sensitive values. This lab omits these controls.
 
 **Testing checklist.** Unit test exact-balance debit, insufficient funds and decimal addition. In a real MySQL integration test verify rollback after flush, simultaneous requests and duplicate IDs. Compare individual balances and receipts as well as the sum. The included shell check covers the basic API path. The concurrent and failure drills are manual.
 
 **Troubleshooting.** If the API refuses a connection, inspect `docker compose logs app mysql`. For an occupied port stop the competing process or adjust the host mapping and test URLs. If Flyway reports a checksum mismatch, restore the original migration and add V2. Stop with `docker compose down`.
+
+</details>
 
 ### Primary references
 

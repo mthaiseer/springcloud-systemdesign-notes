@@ -1,33 +1,65 @@
 # 002 · Optimistic locking
 
-[Use case](#use-case) · [Design](#design) · [Build](#build) · [Run](#run) · [Experiment](#experiment) · [Review](#review)
+[Trace](#trace) · [Design](#design) · [Build](#build) · [Run](#run) · [Experiment](#experiment) · [Review](#review)
 
-## Use case
+## Trace
 
 **Two tellers each try to spend 80 RON from the same 100 RON. How does a stale writer detect that it lost?**
 
-A starts with 100 RON, B with 50 and C with 0. Transfer 25 from A to B. The only valid committed result for this request is **75 / 75 / 0**, with one transfer receipt. A failure leaves **100 / 50 / 0** and no receipt. Total funds must stay at 150. A correct total alone cannot prove that the right accounts were charged.
+A has **100 RON**. Teller 1 sends 80 to B. Teller 2 tries to send 80 to C. Follow the case where teller 1 wins.
 
-| Account | Before | After debit, inside transaction | After credit | After rollback instead |
-|---|---:|---:|---:|---:|
-| A · 1 | 100 | 75 | 75 | 100 |
-| B · 2 | 50 | 50 | 75 | 50 |
-| C · 3 | 0 | 0 | 0 | 0 |
-
-### How a stale update fails
-
-Both tellers read A at version 0. Hibernate effectively issues the following statement for the first debit.
-
-```sql
-UPDATE accounts SET balance = 20.00, version = 1
-WHERE id = 1 AND version = 0;
+```mermaid
+flowchart TD
+    A["A holds 100 · version 0"] --> B["T1 reads v0"]
+    A --> C["T2 reads v0"]
+    B --> D["T1 commits · A 20 · v1"]:::good
+    C --> E{"Is A still at v0?"}
+    D --> E
+    E -->|No| F["T2 updates zero rows · rollback"]:::stop
+    classDef good fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef stop fill:#fee2e2,stroke:#be123c,color:#881337
+    classDef wait fill:#fef3c7,stroke:#b45309,color:#78350f
 ```
 
-The first writer changes one row. The second matches zero rows after the first commits. Hibernate reports an optimistic conflict and Spring rolls back the entire losing transfer. Never manually increment the version. An ordinary update can still wait for another writer's InnoDB lock. The advantage is avoiding an exclusive lock during the initial read.
+**The deciding check happens at write time.** Both tellers can read 100. Only one can successfully update version 0.
 
-Use this for infrequent collisions. Different destination accounts in the race make it clear that the source alone is enough to create a conflict.
+| Moment | Teller 1 | Teller 2 | Stored A |
+|---|---|---|---|
+| Read | 100 at v0 | 100 at v0 | 100 at v0 |
+| First commit | Pays B 80 | Still holds v0 | 20 at v1 |
+| Second flush | Done | Matches zero rows | 20 at v1 |
+
+```java
+@Version
+private long version;
+```
+
+Hibernate adds the old version to the update condition. If the second update matches zero rows, the entire second transfer rolls back. The update can still wait for an uncommitted writer.
+
+**Predict the retry.** A fresh transaction sees 20. It must reject a new debit of 80 even if the version now matches.
 
 ## Design
+
+<details>
+<summary>Follow the transaction in time</summary>
+
+```mermaid
+sequenceDiagram
+    participant T as Teller 1
+    participant U as Teller 2
+    participant D as MySQL
+    T->>D: Read A version 0
+    U->>D: Read A version 0
+    T->>D: Update where version 0 and commit
+    U->>D: Update where version 0
+    D-->>U: Zero rows matched
+    U->>D: Roll back all changes
+```
+
+</details>
+
+<details>
+<summary>See class dependencies</summary>
 
 ```mermaid
 classDiagram
@@ -38,6 +70,11 @@ classDiagram
     TransferService --> Account : debit and credit
     TransferService --> JdbcTemplate : inserts receipt
 ```
+
+</details>
+
+<details>
+<summary>See database relationships</summary>
 
 ```mermaid
 erDiagram
@@ -57,26 +94,18 @@ erDiagram
     }
 ```
 
-```mermaid
-sequenceDiagram
-    participant T as Teller 1
-    participant U as Teller 2
-    participant D as MySQL
-    T->>D: Read A version 0
-    U->>D: Read A version 0
-    T->>D: Update where version 0 and commit
-    U->>D: Update where version 0
-    D-->>U: Zero rows matched
-    U->>D: Roll back all changes
-```
+</details>
 
 ## Build
 
-Start with an empty folder named `002_Optimistic_Locking`. The ZIP already contains every file below. To practice from scratch, create each path in order. Alternatively use Spring Initializr with Gradle Groovy, Java 21, group bank, then replace the generated files with these and remove any extra main class. No other lab is required.
+**Using the ZIP?** Open this project folder in IntelliJ with JDK 21 and [run it](#run). For a from-scratch build, create an empty folder and expand the steps in order. Each step includes the relative path and complete file.
 
-Use Docker Desktop with Compose v2 and Bash (Git Bash on Windows). Run commands from this project's root. The first build downloads images and dependencies. Read Mermaid blocks in GitHub or a compatible Markdown preview.
+Use Docker Compose v2 and Bash from the project root. Preview this guide on GitHub for collapsible sections and Mermaid diagrams.
 
-### Step 1 · settings.gradle
+### Gradle
+
+<details>
+<summary>01 · settings.gradle</summary>
 
 `settings.gradle`
 
@@ -86,7 +115,10 @@ Each folder is a separate Gradle build. Open this folder in IntelliJ and choose 
 rootProject.name = 'bank-2'
 ```
 
-### Step 2 · build.gradle
+</details>
+
+<details>
+<summary>02 · build.gradle</summary>
 
 `build.gradle`
 
@@ -117,7 +149,12 @@ dependencies {
 tasks.named('bootJar') { archiveFileName = 'bank.jar' }
 ```
 
-### Step 3 · Dockerfile
+</details>
+
+### Containers and database
+
+<details>
+<summary>03 · Dockerfile</summary>
 
 `Dockerfile`
 
@@ -137,7 +174,10 @@ USER 10001
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
-### Step 4 · compose.yaml
+</details>
+
+<details>
+<summary>04 · compose.yaml</summary>
 
 `compose.yaml`
 
@@ -179,7 +219,10 @@ volumes:
   data:
 ```
 
-### Step 5 · application.yml
+</details>
+
+<details>
+<summary>05 · application.yml</summary>
 
 `src/main/resources/application.yml`
 
@@ -205,7 +248,10 @@ lab:
   fail: ${LAB_FAIL:false}
 ```
 
-### Step 6 · V1__bank.sql
+</details>
+
+<details>
+<summary>06 · V1__bank.sql</summary>
 
 `src/main/resources/db/migration/V1__bank.sql`
 
@@ -234,7 +280,12 @@ INSERT INTO accounts(id, balance, label) VALUES
     (1, 100.00, 'A'), (2, 50.00, 'B'), (3, 0.00, 'C');
 ```
 
-### Step 7 · BankApplication.java
+</details>
+
+### Application and domain
+
+<details>
+<summary>07 · BankApplication.java</summary>
 
 `src/main/java/bank/BankApplication.java`
 
@@ -254,7 +305,10 @@ public class BankApplication {
 }
 ```
 
-### Step 8 · Transfer.java
+</details>
+
+<details>
+<summary>08 · Transfer.java</summary>
 
 `src/main/java/bank/Transfer.java`
 
@@ -266,15 +320,42 @@ package bank;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 
-public record Transfer(
-    @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String requestId,
-    @Positive long source,
-    @Positive long target,
-    @NotNull @DecimalMin("0.01") @Digits(integer = 17, fraction = 2) BigDecimal amount
-) {}
+public class Transfer {
+    @NotNull
+    @Pattern(regexp = "[A-Za-z0-9_-]{1,64}")
+    private String requestId;
+
+    @Positive
+    private long source;
+
+    @Positive
+    private long target;
+
+    @NotNull
+    @DecimalMin("0.01")
+    @Digits(integer = 17, fraction = 2)
+    private BigDecimal amount;
+
+    public Transfer() {}
+
+    public String getRequestId() { return requestId; }
+    public void setRequestId(String requestId) { this.requestId = requestId; }
+
+    public long getSource() { return source; }
+    public void setSource(long source) { this.source = source; }
+
+    public long getTarget() { return target; }
+    public void setTarget(long target) { this.target = target; }
+
+    public BigDecimal getAmount() { return amount; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
+}
 ```
 
-### Step 9 · Account.java
+</details>
+
+<details>
+<summary>09 · Account.java</summary>
 
 `src/main/java/bank/Account.java`
 
@@ -310,7 +391,10 @@ public class Account {
 }
 ```
 
-### Step 10 · Accounts.java
+</details>
+
+<details>
+<summary>10 · Accounts.java</summary>
 
 `src/main/java/bank/Accounts.java`
 
@@ -326,7 +410,12 @@ public interface Accounts extends JpaRepository<Account, Long> {
 }
 ```
 
-### Step 11 · TransferService.java
+</details>
+
+### Transfer flow and tests
+
+<details>
+<summary>11 · TransferService.java</summary>
 
 `src/main/java/bank/TransferService.java`
 
@@ -359,7 +448,7 @@ public class TransferService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void send(Transfer t) {
-        long a = t.source(), b = t.target();
+        long a = t.getSource(), b = t.getTarget();
         if (a == b) throw new IllegalArgumentException("Same account");
 
         Account low = load(Math.min(a, b));
@@ -376,15 +465,15 @@ public class TransferService {
             }
         }
 
-        from.debit(t.amount());
+        from.debit(t.getAmount());
         if (fail) {
             accounts.flush();
             throw new IllegalStateException("Simulated failure");
         }
-        to.credit(t.amount());
+        to.credit(t.getAmount());
         accounts.flush();
         jdbc.update("INSERT INTO transfers(request_id, src, dst, amount) VALUES (?,?,?,?)",
-                t.requestId(), a, b, t.amount());
+                t.getRequestId(), a, b, t.getAmount());
     }
 
     private Account load(long id) {
@@ -393,7 +482,10 @@ public class TransferService {
 }
 ```
 
-### Step 12 · TransferController.java
+</details>
+
+<details>
+<summary>12 · TransferController.java</summary>
 
 `src/main/java/bank/TransferController.java`
 
@@ -445,7 +537,10 @@ public class TransferController {
 }
 ```
 
-### Step 13 · check.sh
+</details>
+
+<details>
+<summary>13 · check.sh</summary>
 
 `check.sh`
 
@@ -473,7 +568,10 @@ test "$(state)" = "75.00/75.00/150.00/1"
 echo "PASS balances, duplicate rollback, validation and insufficient funds"
 ```
 
+</details>
+
 ## Run
+
 
 ```bash
 docker compose up -d --build
@@ -498,15 +596,22 @@ SELECT SUM(balance) AS total FROM accounts;
 exit
 ```
 
-Expected balances are 75, 75 and 0, with total 150. Sending the same body again should return 409 and leave the balances unchanged. The duplicate check happens at insert time. This is duplicate prevention, not a stored response replay.
+Expected balances are 75, 75 and 0, with total 150. Sending the same body again should return 409 and leave the balances unchanged. The duplicate check happens at insert time. The API rejects duplicates without replaying the original response.
+
+<details>
+<summary>Run locally in IntelliJ</summary>
 
 **IntelliJ option.** Stop the Compose apps with `docker compose down`, run `docker compose up -d mysql`, wait for health and run BankApplication in IntelliJ. Local MySQL uses port 3312. With Gradle 8.14.3 installed you can also run `gradle bootRun`. Use the full Compose setup for the experiments below.
 
+</details>
+
 ## Experiment
+
 
 **Reset only this disposable project.** The next command permanently deletes this lab's MySQL volume. Use a fresh lab for each independent experiment. A normal `docker compose down` preserves data.
 
-### Race two tellers
+<details>
+<summary>Race two tellers</summary>
 
 ```bash
 docker compose down -v
@@ -533,13 +638,19 @@ Teller 1 usually commits first. Teller 2 read version 0 during the delay. Its UP
 
 **Retry rule.** A retry needs a new transaction, fresh balances and validation. If funds are now 20, stop. Retrying stale entities in the failed transaction is unsafe. For a lost response check the existing receipt first.
 
-### Check the outcome
+</details>
+
+<details>
+<summary>Check the outcome</summary>
 
 With r1 winning, expect **20 / 130 / 0**. If r2 wins, expect **20 / 50 / 80**. Both cases require one 201, one refusal, exactly one receipt and a total of 150. Timing is illustrative. For deterministic CI use a synchronization barrier at the read boundary for optimistic tests and a lock-acquired signal for blocking tests. Never put a two-party barrier after both pessimistic lock requests.
 
 Restore normal behavior with `LAB_DELAY_MS=0 docker compose up -d app`. For a rollback drill on a fresh lab set `LAB_FAIL=true docker compose up -d app`, wait for startup and submit the manual POST. The forced exception after flush must leave all three accounts unchanged. Restore with `LAB_FAIL=false docker compose up -d app`.
 
+</details>
+
 ## Review
+
 
 | Interview question | Short answer |
 |---|---|
@@ -548,11 +659,16 @@ Restore normal behavior with `LAB_DELAY_MS=0 docker compose up -d app`. For a ro
 | Can a duplicate key prevent every retry problem? | It prevents another committed receipt and rolls back that debit. It does not replay the original response or detect a different payload early. |
 | What if the transfer fails after commit? | Query the receipt by request ID before retrying. Never assume a network timeout means rollback. |
 
+<details>
+<summary>Deployment, testing and troubleshooting</summary>
+
 **Before real deployment** remove the delay and failure switches, externalize secrets, enable verified TLS, authenticate callers and authorize each debit. Add immutable double-entry postings, currency rules, reconciliation, durable idempotency records with payload comparison, audit logging, alerts and tested recovery. Keep external calls outside row locks. Avoid logging sensitive values. This lab omits these controls.
 
 **Testing checklist.** Unit test exact-balance debit, insufficient funds and decimal addition. In a real MySQL integration test verify rollback after flush, simultaneous requests and duplicate IDs. Compare individual balances and receipts as well as the sum. The included shell check covers the basic API path. The concurrent and failure drills are manual.
 
 **Troubleshooting.** If the API refuses a connection, inspect `docker compose logs app mysql`. For an occupied port stop the competing process or adjust the host mapping and test URLs. If Flyway reports a checksum mismatch, restore the original migration and add V2. Stop with `docker compose down`.
+
+</details>
 
 ### Primary references
 

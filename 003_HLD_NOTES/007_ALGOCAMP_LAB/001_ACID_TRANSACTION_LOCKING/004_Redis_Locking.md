@@ -1,31 +1,67 @@
 # 004 · Distributed locking with Redis
 
-[Use case](#use-case) · [Design](#design) · [Build](#build) · [Run](#run) · [Experiment](#experiment) · [Review](#review)
+[Trace](#trace) · [Design](#design) · [Build](#build) · [Run](#run) · [Experiment](#experiment) · [Review](#review)
 
-## Use case
+## Trace
 
 **Can two application instances reject overlapping transfers early and still protect balances if a Redis lease expires?**
 
-A starts with 100 RON, B with 50 and C with 0. Transfer 25 from A to B. The only valid committed result for this request is **75 / 75 / 0**, with one transfer receipt. A failure leaves **100 / 50 / 0** and no receipt. Total funds must stay at 150. A correct total alone cannot prove that the right accounts were charged.
+A has **100 RON**. Teller 1 sends 80 to B. Teller 2 tries to send 80 to C. Follow the case where teller 1 wins.
 
-| Account | Before | After debit, inside transaction | After credit | After rollback instead |
-|---|---:|---:|---:|---:|
-| A · 1 | 100 | 75 | 75 | 100 |
-| B · 2 | 50 | 50 | 75 | 50 |
-| C · 3 | 0 | 0 | 0 | 0 |
+```mermaid
+flowchart TD
+    A["App 1 holds leases for A and B"] --> B{"App 2 requests A"}
+    B -->|Lease active| C["409 · busy before MySQL"]:::stop
+    B -->|Lease expired| D["App 2 acquires A and C"]:::wait
+    D --> E["MySQL waits for App 1 to commit"]
+    E --> F["A has 20 · reject debit of 80"]:::stop
+    classDef good fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef stop fill:#fee2e2,stroke:#be123c,color:#881337
+    classDef wait fill:#fef3c7,stroke:#b45309,color:#78350f
+```
 
-### Two JVMs and one shared gate
+**Redis can refuse work early. MySQL protects the balance.** Each application asks for one lease per account. Both requests touch A, even though their destinations differ.
 
-Each JVM has its own memory. A Java synchronized block only coordinates threads in one JVM. Both instances use Redis keys for the individual accounts so 1 → 2 and 1 → 3 contend on account 1. A key for the pair alone would miss this overlap.
+| Time in the expiry drill | App 1 | App 2 |
+|---|---|---|
+| 0 s | Acquires A and B, locks MySQL rows | Idle |
+| About 15 s | Redis leases expire during the pause | Can now acquire A |
+| 16 s | Still holds MySQL locks | Acquires A and C, waits on MySQL |
+| About 20 s | Commits, releases only matching tokens | Reads 20 and refuses 80 |
 
-1. Acquire the lower ID with the equivalent of `SET bank:account:1 token NX PX 15000`.
-2. Acquire the higher ID. If busy, release the first and return 409.
-3. Execute a separate transactional Spring bean. MySQL locks both rows and rechecks funds.
-4. After commit or rollback, release in reverse order only if the stored token still matches.
+**Predict the failure.** What if App 1 deletes App 2’s new lease? Another caller could enter early. The Lua release script checks the owner token and deletes in one operation.
 
-The 15-second lease limits stale locks after a crash. It can expire during a pause, network delay or failover. A UUID proves ownership for release and cannot fence off a stale writer. MySQL remains responsible for money safety. For a single MySQL database the row locks alone are usually simpler. Add this gate when rejecting work early across instances is useful.
+| Layer | Responsibility |
+|---|---|
+| RedisGate | Acquire lower ID first, then higher ID. Release in reverse order. |
+| TransferService | Commit or roll back before returning to the gate. |
+| MySQL | Lock rows, check funds and store the receipt atomically. |
+
+A token protects release. It cannot stop a paused writer from resuming. One Redis instance gives no failover guarantee.
 
 ## Design
+
+<details>
+<summary>Follow the transaction in time</summary>
+
+```mermaid
+sequenceDiagram
+    participant T as Teller 1
+    participant U as Teller 2
+    participant R as Redis
+    participant D as MySQL
+    T->>R: Acquire accounts 1 and 2
+    T->>D: Lock rows and check funds
+    U->>R: Try account 1
+    R-->>U: Busy
+    T->>D: Commit transfer
+    T->>R: Compare token and delete
+```
+
+</details>
+
+<details>
+<summary>See class dependencies</summary>
 
 ```mermaid
 classDiagram
@@ -38,6 +74,11 @@ classDiagram
     TransferService --> Account : debit and credit
     TransferService --> JdbcTemplate : inserts receipt
 ```
+
+</details>
+
+<details>
+<summary>See database relationships</summary>
 
 ```mermaid
 erDiagram
@@ -56,27 +97,18 @@ erDiagram
     }
 ```
 
-```mermaid
-sequenceDiagram
-    participant T as Teller 1
-    participant U as Teller 2
-    participant R as Redis
-    participant D as MySQL
-    T->>R: Acquire accounts 1 and 2
-    T->>D: Lock rows and check funds
-    U->>R: Try account 1
-    R-->>U: Busy
-    T->>D: Commit transfer
-    T->>R: Compare token and delete
-```
+</details>
 
 ## Build
 
-Start with an empty folder named `004_Redis_Locking`. The ZIP already contains every file below. To practice from scratch, create each path in order. Alternatively use Spring Initializr with Gradle Groovy, Java 21, group bank, then replace the generated files with these and remove any extra main class. No other lab is required.
+**Using the ZIP?** Open this project folder in IntelliJ with JDK 21 and [run it](#run). For a from-scratch build, create an empty folder and expand the steps in order. Each step includes the relative path and complete file.
 
-Use Docker Desktop with Compose v2 and Bash (Git Bash on Windows). Run commands from this project's root. The first build downloads images and dependencies. Read Mermaid blocks in GitHub or a compatible Markdown preview.
+Use Docker Compose v2 and Bash from the project root. Preview this guide on GitHub for collapsible sections and Mermaid diagrams.
 
-### Step 1 · settings.gradle
+### Gradle
+
+<details>
+<summary>01 · settings.gradle</summary>
 
 `settings.gradle`
 
@@ -86,7 +118,10 @@ Each folder is a separate Gradle build. Open this folder in IntelliJ and choose 
 rootProject.name = 'bank-4'
 ```
 
-### Step 2 · build.gradle
+</details>
+
+<details>
+<summary>02 · build.gradle</summary>
 
 `build.gradle`
 
@@ -118,7 +153,12 @@ dependencies {
 tasks.named('bootJar') { archiveFileName = 'bank.jar' }
 ```
 
-### Step 3 · Dockerfile
+</details>
+
+### Containers and database
+
+<details>
+<summary>03 · Dockerfile</summary>
 
 `Dockerfile`
 
@@ -138,7 +178,10 @@ USER 10001
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
-### Step 4 · compose.yaml
+</details>
+
+<details>
+<summary>04 · compose.yaml</summary>
 
 `compose.yaml`
 
@@ -208,7 +251,10 @@ volumes:
   data:
 ```
 
-### Step 5 · application.yml
+</details>
+
+<details>
+<summary>05 · application.yml</summary>
 
 `src/main/resources/application.yml`
 
@@ -240,7 +286,10 @@ lab:
   fail: ${LAB_FAIL:false}
 ```
 
-### Step 6 · V1__bank.sql
+</details>
+
+<details>
+<summary>06 · V1__bank.sql</summary>
 
 `src/main/resources/db/migration/V1__bank.sql`
 
@@ -268,7 +317,12 @@ INSERT INTO accounts(id, balance, label) VALUES
     (1, 100.00, 'A'), (2, 50.00, 'B'), (3, 0.00, 'C');
 ```
 
-### Step 7 · BankApplication.java
+</details>
+
+### Application and domain
+
+<details>
+<summary>07 · BankApplication.java</summary>
 
 `src/main/java/bank/BankApplication.java`
 
@@ -288,7 +342,10 @@ public class BankApplication {
 }
 ```
 
-### Step 8 · Transfer.java
+</details>
+
+<details>
+<summary>08 · Transfer.java</summary>
 
 `src/main/java/bank/Transfer.java`
 
@@ -300,15 +357,42 @@ package bank;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 
-public record Transfer(
-    @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String requestId,
-    @Positive long source,
-    @Positive long target,
-    @NotNull @DecimalMin("0.01") @Digits(integer = 17, fraction = 2) BigDecimal amount
-) {}
+public class Transfer {
+    @NotNull
+    @Pattern(regexp = "[A-Za-z0-9_-]{1,64}")
+    private String requestId;
+
+    @Positive
+    private long source;
+
+    @Positive
+    private long target;
+
+    @NotNull
+    @DecimalMin("0.01")
+    @Digits(integer = 17, fraction = 2)
+    private BigDecimal amount;
+
+    public Transfer() {}
+
+    public String getRequestId() { return requestId; }
+    public void setRequestId(String requestId) { this.requestId = requestId; }
+
+    public long getSource() { return source; }
+    public void setSource(long source) { this.source = source; }
+
+    public long getTarget() { return target; }
+    public void setTarget(long target) { this.target = target; }
+
+    public BigDecimal getAmount() { return amount; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
+}
 ```
 
-### Step 9 · Account.java
+</details>
+
+<details>
+<summary>09 · Account.java</summary>
 
 `src/main/java/bank/Account.java`
 
@@ -342,7 +426,10 @@ public class Account {
 }
 ```
 
-### Step 10 · Accounts.java
+</details>
+
+<details>
+<summary>10 · Accounts.java</summary>
 
 `src/main/java/bank/Accounts.java`
 
@@ -363,7 +450,12 @@ public interface Accounts extends JpaRepository<Account, Long> {
 }
 ```
 
-### Step 11 · TransferService.java
+</details>
+
+### Transfer flow and tests
+
+<details>
+<summary>11 · TransferService.java</summary>
 
 `src/main/java/bank/TransferService.java`
 
@@ -396,7 +488,7 @@ public class TransferService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void send(Transfer t) {
-        long a = t.source(), b = t.target();
+        long a = t.getSource(), b = t.getTarget();
         if (a == b) throw new IllegalArgumentException("Same account");
 
         Account low = load(Math.min(a, b));
@@ -413,15 +505,15 @@ public class TransferService {
             }
         }
 
-        from.debit(t.amount());
+        from.debit(t.getAmount());
         if (fail) {
             accounts.flush();
             throw new IllegalStateException("Simulated failure");
         }
-        to.credit(t.amount());
+        to.credit(t.getAmount());
         accounts.flush();
         jdbc.update("INSERT INTO transfers(request_id, src, dst, amount) VALUES (?,?,?,?)",
-                t.requestId(), a, b, t.amount());
+                t.getRequestId(), a, b, t.getAmount());
     }
 
     private Account load(long id) {
@@ -430,7 +522,10 @@ public class TransferService {
 }
 ```
 
-### Step 12 · RedisGate.java
+</details>
+
+<details>
+<summary>12 · RedisGate.java</summary>
 
 `src/main/java/bank/RedisGate.java`
 
@@ -464,7 +559,7 @@ public class RedisGate {
     }
 
     public void send(Transfer t) {
-        long a = t.source(), b = t.target();
+        long a = t.getSource(), b = t.getTarget();
         if (a == b) throw new IllegalArgumentException("Same account");
         String first = "bank:account:" + Math.min(a, b);
         String second = "bank:account:" + Math.max(a, b);
@@ -500,7 +595,10 @@ public class RedisGate {
 }
 ```
 
-### Step 13 · TransferController.java
+</details>
+
+<details>
+<summary>13 · TransferController.java</summary>
 
 `src/main/java/bank/TransferController.java`
 
@@ -552,7 +650,10 @@ public class TransferController {
 }
 ```
 
-### Step 14 · check.sh
+</details>
+
+<details>
+<summary>14 · check.sh</summary>
 
 `check.sh`
 
@@ -580,7 +681,10 @@ test "$(state)" = "75.00/75.00/150.00/1"
 echo "PASS balances, duplicate rollback, validation and insufficient funds"
 ```
 
+</details>
+
 ## Run
+
 
 ```bash
 docker compose up -d --build
@@ -605,15 +709,22 @@ SELECT SUM(balance) AS total FROM accounts;
 exit
 ```
 
-Expected balances are 75, 75 and 0, with total 150. Sending the same body again should return 409 and leave the balances unchanged. The duplicate check happens at insert time. This is duplicate prevention, not a stored response replay.
+Expected balances are 75, 75 and 0, with total 150. Sending the same body again should return 409 and leave the balances unchanged. The duplicate check happens at insert time. The API rejects duplicates without replaying the original response.
+
+<details>
+<summary>Run locally in IntelliJ</summary>
 
 **IntelliJ option.** Stop the Compose apps with `docker compose down`, run `docker compose up -d mysql redis`, wait for health and run BankApplication in IntelliJ. Local MySQL uses port 3314. With Gradle 8.14.3 installed you can also run `gradle bootRun`. Use the full Compose setup for the experiments below.
 
+</details>
+
 ## Experiment
+
 
 **Reset only this disposable project.** The next command permanently deletes this lab's MySQL volume. Use a fresh lab for each independent experiment. A normal `docker compose down` preserves data.
 
-### Race two tellers
+<details>
+<summary>Race two tellers</summary>
 
 ```bash
 docker compose down -v
@@ -640,13 +751,19 @@ Teller 1 on 8084 holds both leases. Teller 2 on 8094 should return 409 Account b
 
 **Redis outage.** Run `docker compose stop redis` and submit a fresh ID. Acquisition should fail before entering the service. Expect a 5xx response and no new transfer. Restore with `docker compose start redis`. An outage during release is different because the database may already have committed. Verify the receipt before any retry. This single Redis node provides no failover guarantee.
 
-### Check the outcome
+</details>
+
+<details>
+<summary>Check the outcome</summary>
 
 With r1 winning, expect **20 / 130 / 0**. If r2 wins, expect **20 / 50 / 80**. Both cases require one 201, one refusal, exactly one receipt and a total of 150. Timing is illustrative. For deterministic CI use a synchronization barrier at the read boundary for optimistic tests and a lock-acquired signal for blocking tests. Never put a two-party barrier after both pessimistic lock requests.
 
 Restore normal behavior with `LAB_DELAY_MS=0 docker compose up -d app`. For a rollback drill on a fresh lab set `LAB_FAIL=true docker compose up -d app`, wait for startup and submit the manual POST. The forced exception after flush must leave all three accounts unchanged. Restore with `LAB_FAIL=false docker compose up -d app`.
 
+</details>
+
 ## Review
+
 
 | Interview question | Short answer |
 |---|---|
@@ -655,11 +772,16 @@ Restore normal behavior with `LAB_DELAY_MS=0 docker compose up -d app`. For a ro
 | Can a duplicate key prevent every retry problem? | It prevents another committed receipt and rolls back that debit. It does not replay the original response or detect a different payload early. |
 | What if the transfer fails after commit? | Query the receipt by request ID before retrying. Never assume a network timeout means rollback. |
 
+<details>
+<summary>Deployment, testing and troubleshooting</summary>
+
 **Before real deployment** remove the delay and failure switches, externalize secrets, enable verified TLS, authenticate callers and authorize each debit. Add immutable double-entry postings, currency rules, reconciliation, durable idempotency records with payload comparison, audit logging, alerts and tested recovery. Keep external calls outside row locks. Avoid logging sensitive values. This lab omits these controls.
 
 **Testing checklist.** Unit test exact-balance debit, insufficient funds and decimal addition. In a real MySQL integration test verify rollback after flush, simultaneous requests and duplicate IDs. Compare individual balances and receipts as well as the sum. The included shell check covers the basic API path. The concurrent and failure drills are manual.
 
 **Troubleshooting.** If the API refuses a connection, inspect `docker compose logs app mysql`. For an occupied port stop the competing process or adjust the host mapping and test URLs. If Flyway reports a checksum mismatch, restore the original migration and add V2. Stop with `docker compose down`.
+
+</details>
 
 ### Primary references
 
