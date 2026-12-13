@@ -1,50 +1,16 @@
-# 005 · FakeCommerce on your laptop
+# 005 · FakeCommerce | Windows CMD
 
-**Build a checkout.** Create an Electronics category, add a keyboard and a mouse, order three units, change the quantities and review the keyboard.
+[1 Setup](#step-1-setup) · [2 Flyway](#step-2-flyway) · [3 Shared classes](#step-3-shared-classes) · [4 Categories](#step-4-categories) · [5 Products](#step-5-products) · [6 Orders](#step-6-orders) · [7 Reviews](#step-7-reviews) · [8 Full test suite](#step-8-full-test-suite) · [9 Docker](#step-9-docker) · [10 Kubernetes](#step-10-kubernetes)
 
-[Project tree](#tree) · [1 Setup](#s1) · [2 Flyway](#s2) · [3 Shared classes](#s3) · [4 Categories](#s4) · [5 Products](#s5) · [6 Orders](#s6) · [7 Reviews](#s7) · [8 Tests](#s8) · [9 Docker](#s9) · [10 Kubernetes](#s10)
+**Java 21 · Spring Boot 4.0.2 · Gradle · MySQL 8.4 · Redis · Docker Desktop · kind**
 
-```text
- Category 1 ---- 0..* Product
-                         1
-                         |
-                       0..*
- Order 1 ------- 0..* OrderProducts
-   |                   quantity
-   +--- 0..* Review ----> 1 Product
-```
+Open two Command Prompt windows in the project folder. Use CMD 1 for the server and CMD 2 for requests. Run one command at a time. Stop the server with Ctrl+C before the next build.
 
-```text
-Implement --> Run the focused test --> Check the result
-                     ^                       |
-                     |              +--------+--------+
-                     |              |                 |
-                     +-- fix <--- failed           passed
-                                                      |
-                                               next increment
-```
-
-Run each test as soon as its dependencies exist. Each successful Gradle test run should say `BUILD SUCCESSFUL`. A skipped task or `NO-SOURCE` does not prove a test ran. Open `build/reports/tests/test/index.html` for counts. Stop at a failed check, fix it, and repeat that command before continuing.
-
-**First session** · Finish steps 1–4 and save the category ID. In the next session restart MySQL and Redis and recover the ID with the commands at the end of step 4.
-
-Read each box, then create the file directly below it. An arrow describes the relationship on its label. `-` private, `+` public, `~` package access. Child boxes show selected members. A box can preview a class built later.
-
-**Course source** · Keep the capital F and C in `com.example.FakeCommerce`. The original repository spellings are intentional. Files marked **Local change** include corrections. The build, local configuration, container files, MySQL verification test and external checkout script are additions.
-
-This build uses local console logs and Actuator. Leave the course OpenTelemetry initializer, Logback override, Logstash pipeline and New Relic agent outside the project. No telemetry account or cloud registry is needed. The SQL files under Flyway are the schema source. Do not execute `queries.sql` at startup.
-
-<a id="s1"></a>
-
-## Step 1 · Create the Gradle project
-
-Create an empty `FakeCommerce` folder. Use JDK 21 for both IntelliJ and Gradle. Enable annotation processing for Lombok. Remove generated sample code. Use Bash 4+, curl, jq, Python 3 and Docker Compose v2. Install kind and kubectl for step 10. On Windows, run the commands inside WSL2 with Docker Desktop integration. Keep the project on the Linux filesystem.
-
-<a id="tree"></a>
+## Step 1 Setup
 
 ### Project tree
 
-The number in brackets tells you when to create each file. Gradle generates the wrapper files. The Java package folders are shown on one line. [Skip to the build files](#gradle).
+`[4]` means create the file in step 4.
 
 ```text
 FakeCommerce/
@@ -55,8 +21,6 @@ FakeCommerce/
 ├── k8s/
 │   ├── 01-data.yaml  [10]
 │   └── 02-shop.yaml  [10]
-├── scripts/
-│   └── e2e.py  [9]
 ├── src/
 │   ├── main/
 │   │   ├── java/
@@ -157,7 +121,7 @@ FakeCommerce/
 └── settings.gradle  [1]
 ```
 
-<a id="gradle"></a>
+### Gradle
 
 **`settings.gradle`**
 
@@ -210,16 +174,17 @@ tasks.named('test') {
 }
 ```
 
-From the project root, use Gradle 8.14.3 to generate a wrapper once. Skip the first line if IntelliJ already created the matching wrapper.
+Generate the wrapper once if `gradlew.bat` is missing.
 
-```bash
+```bat
 gradle wrapper --gradle-version 8.14.3
-./gradlew --version
 ```
 
-Confirm Java 21. Use terminal A for Spring and terminal B for commands. Keep B open so the IDs survive a server restart.
 
 
+```bat
+gradlew.bat --version
+```
 
 ### 01 · JavaRuntimeTest.java
 
@@ -253,23 +218,13 @@ class JavaRuntimeTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*JavaRuntimeTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*JavaRuntimeTest" --rerun-tasks
 ```
 
-**Pass** · 1 test and zero failures. **If red** · Set the Gradle toolchain and IntelliJ Gradle JVM to JDK 21.
+**Expected** · 1 test and zero failures.
 
-
-
-- [ ] **Step 1 complete** · Java 21 runs the first test.
-
-If this fails, check wrapper version and JDK selection. [Next step](#s2)
-
-<a id="s2"></a>
-
-## Step 2 · Start MySQL and let Flyway create the schema
+## Step 2 Flyway
 
 ```text
 Local JVM :8080
@@ -369,7 +324,7 @@ volumes:
 
 Only MySQL and Redis start now. The two profiles are for later. All credentials here are disposable local examples.
 
-```bash
+```bat
 docker compose config --quiet
 docker compose up -d --wait mysql redis
 docker compose ps
@@ -597,52 +552,42 @@ class ApplicationStartupTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*ApplicationStartupTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*ApplicationStartupTest" --rerun-tasks
 ```
 
-**Pass** · 1 test and zero failures. **If red** · Check the test resource path and H2 testRuntimeOnly dependency.
+**Expected** · 1 test and zero failures.
 
 
 
-Start Spring in terminal A. Run the following requests in B. Leave A running through the final HTTP check.
 
-```bash
-./gradlew bootRun
+
+### Run the API
+
+**CMD 1**
+
+```bat
+gradlew.bat bootRun
 ```
 
-```bash
-API=http://127.0.0.1:8080/api/v1
-JSON='Content-Type: application/json'
-curl -fsS http://127.0.0.1:8080/actuator/health
-shopSql() {
-  docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "$1"
-}
-shopSql "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"
+**CMD 2**
+
+```bat
+set "API=http://127.0.0.1:8080/api/v1"
+curl.exe -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-Look for `UP` and versions 1 through 4 with success = 1. No entities exist yet. Each subsequent restart checks the mappings you add. Keep applied migrations unchanged.
 
 
-
-**Final check in B** · Keep Spring running until you see `PASS`. Then stop A with Ctrl+C.
-
-```bash
-curl -fsS http://127.0.0.1:8080/actuator/health | jq -e '.status == "UP"' &&
-  test "$(docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -Nse \
-    'SELECT COUNT(*) FROM flyway_schema_history WHERE success=1 AND version IN (1,2,3,4)')" = 4 &&
-  echo "PASS: health and migrations"
+```bat
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"
 ```
 
-- [ ] **Step 2 complete** · H2 starts, Actuator reports UP and MySQL shows four successful migrations.
 
-If this fails, check database health and Flyway history. [Next step](#s3)
 
-<a id="s3"></a>
+- [ ] **Step 2 passed** · Health is UP. Versions 1–4 show success = 1.
 
-## Step 3 · Share audit fields and error responses
+## Step 3 Shared classes
 
 ### 04 · JpaAuditingConfig.java
 
@@ -1054,25 +999,13 @@ class ErrorMappingTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*ErrorMappingTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*ErrorMappingTest" --rerun-tasks
 ```
 
-**Pass** · 1 test and zero failures. **If red** · Check the argument order of ApiResponse.error and the exception handler.
+**Expected** · 1 test and zero failures.
 
-
-
-
-
-- [ ] **Step 3 complete** · The handler returns 404 with the expected error message.
-
-If this fails, check the error wrapper and status mapping. [Next step](#s4)
-
-<a id="s4"></a>
-
-## Step 4 · Build the first complete API
+## Step 4 Categories
 
 ```text
 POST /categories  {"name":"Electronics"}
@@ -1193,7 +1126,7 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 
 Each repository test imports this configuration for audit timestamps.
 
-**Local change** · Use @TestConfiguration to prevent a second auditing configuration in the full test context.
+**Fix** · Use @TestConfiguration to prevent a second auditing configuration in the full test context.
 
 ```text
 +--------------------------+
@@ -1349,13 +1282,11 @@ public class CategoryRepositoryTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*CategoryRepositoryTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*CategoryRepositoryTest" --rerun-tasks
 ```
 
-**Pass** · 5 tests and zero failures. **If red** · Check that @Import(TestJpaConfig.class) enables the audit timestamps.
+**Expected** · 5 tests and zero failures.
 
 
 
@@ -1640,13 +1571,11 @@ public class CategoryServiceTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*CategoryServiceTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*CategoryServiceTest" --rerun-tasks
 ```
 
-**Pass** · 7 tests and zero failures. **If red** · Compare the mock return values with the ID passed to findById.
+**Expected** · 7 tests and zero failures.
 
 
 
@@ -1821,66 +1750,50 @@ public class CategoryControllerTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*CategoryControllerTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*CategoryControllerTest" --rerun-tasks
 ```
 
-**Pass** · 1 test and zero failures. **If red** · Check the route and the data.name field of the JSON wrapper.
+**Expected** · 1 test and zero failures.
 
 
 
-Start Spring in terminal A. Run the following requests in B. Leave A running through the final HTTP check.
 
-```bash
-./gradlew bootRun
+
+### Run the API
+
+**CMD 1**
+
+```bat
+gradlew.bat bootRun
 ```
 
-```bash
-CAT=$(curl -fsS "$API/categories" -H "$JSON" -d '{"name":"Electronics"}' | jq -er .data.id)
-echo "$CAT"
-curl -fsS "$API/categories/$CAT" | jq .data
-curl -i "$API/categories/abc"
-curl -i "$API/categories/9223372036854775807"
+**CMD 2**
+
+```bat
+set "API=http://127.0.0.1:8080/api/v1"
 ```
 
-Expect 201 for creation, then 200, 400 and 404. Keep `CAT`. The next two products reference that same ID.
+Enter the number from `data.id` at each prompt. Keep CMD 2 open.
 
-
-
-**Final check in B** · Keep Spring running until you see `PASS`. Then stop A with Ctrl+C.
-
-```bash
-curl -fsS "$API/categories/$CAT" | jq -e --argjson id "$CAT" '.data.id == $id' &&
-  test "$(curl -sS -o /dev/null -w '%{http_code}' "$API/categories/abc")" = 400 &&
-  test "$(curl -sS -o /dev/null -w '%{http_code}' "$API/categories/9223372036854775807")" = 404 &&
-  echo "PASS: category and error responses"
+```bat
+curl.exe -i "%API%/categories" -H "Content-Type: application/json" -d "{\"name\":\"Electronics\"}"
 ```
 
-- [ ] **Step 4 complete** · A category ID is saved. Invalid and missing IDs return 400 and 404.
 
-If this fails, check the API base path and generated ID. [Next step](#s5)
 
-**Resuming later?** Only if you opened a new shell, run the following in B. Start Spring in A after the containers are ready, then run the GET in B. Pick your original category ID if the name appears more than once.
-
-```bash
-docker compose up -d --wait mysql redis
-API=http://127.0.0.1:8080/api/v1
-JSON='Content-Type: application/json'
-shopSql() {
-  docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "$1"
-}
-# After ./gradlew bootRun in A
-curl -fsS "$API/categories" | jq '.data[] | {id,name}'
-read -rp 'Electronics ID: ' CAT
+```bat
+set /p "CAT=Enter category ID: "
+curl.exe -i "%API%/categories/%CAT%"
+curl.exe -i "%API%/categories/abc"
+curl.exe -i "%API%/categories/9223372036854775807"
 ```
 
-If you stop after products or orders, restore the KEY, MOUSE and OID variables from your saved IDs. You can list the rows with `shopSql "SELECT id,title FROM products WHERE deleted_at IS NULL"` and `shopSql "SELECT id,status FROM orders WHERE deleted_at IS NULL"`. Stop A before continuing.
 
-<a id="s5"></a>
 
-## Step 5 · Add products and Redis
+- [ ] **Step 4 passed** · 201 → 200 → 400 → 404.
+
+## Step 5 Products
 
 ```text
 Category.id <------ Product.category_id
@@ -1895,7 +1808,7 @@ GET /products/{id} ---- Redis key product:summary:{id}
 
 Many products can share one category. Product owns the join column. Category needs no collection for this direction.
 
-**Local change** · Exclude the lazy category from direct JSON serialization. The details DTO exposes its name.
+**Fix** · Exclude the lazy category from direct JSON serialization. The details DTO exposes its name.
 
 ```text
           +------------------------------------------+
@@ -1990,7 +1903,7 @@ public class Product extends BaseEntity {
 
 Use the category name for search. The details query fetches the category in the same SQL statement.
 
-**Local change** · Query category.name through the association. V1 stores category_id, so a direct category string comparison fails.
+**Fix** · Query category.name through the association. V1 stores category_id, so a direct category string comparison fails.
 
 ```text
     +--------------------------------------------------------+
@@ -2148,13 +2061,11 @@ public class ProductRepositoryTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*ProductRepositoryTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*ProductRepositoryTest" --rerun-tasks
 ```
 
-**Pass** · 1 test and zero failures. **If red** · Check the category join and the exact category_id mapping.
+**Expected** · 1 test and zero failures.
 
 
 
@@ -2345,7 +2256,7 @@ public class GetProductWithDetailsResponseDto extends GetProductResponseDto {
 
 Read a JSON string and deserialize it with Jackson 3. A missing key falls back to the database. A Redis connection failure can still fail the request.
 
-**Local change** · Add evict so a deleted product cannot remain readable from cache after a successful eviction.
+**Fix** · Add evict so a deleted product cannot remain readable from cache after a successful eviction.
 
 ```text
  +----------------------------------------------------------+
@@ -2441,7 +2352,7 @@ public class ProductRedisCache {
 
 Resolve the category before saving. For reads, check the cache before calling findById.
 
-**Local change** · Evict the summary when deleting a product.
+**Fix** · Evict the summary when deleting a product.
 
 ```text
 +----------------------------------------------------------------------+
@@ -2911,13 +2822,11 @@ public class ProductServiceTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*ProductServiceTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*ProductServiceTest" --rerun-tasks
 ```
 
-**Pass** · 14 tests and zero failures. **If red** · Check that a cache hit skips MySQL and a miss populates the cache.
+**Expected** · 14 tests and zero failures.
 
 
 
@@ -3041,50 +2950,62 @@ public class ProductController {
 }
 ```
 
-Start Spring in terminal A. Run the following requests in B. Leave A running through the final HTTP check.
 
-```bash
-./gradlew bootRun
+
+### Run the API
+
+**CMD 1**
+
+```bat
+gradlew.bat bootRun
 ```
 
-```bash
-addProduct() {
-  jq -nc --arg t "$1" --argjson price "$2" --argjson c "$CAT" \
-    '{title:$t,price:$price,categoryId:$c,rating:4.5}' |
-    curl -fsS "$API/products" -H "$JSON" --data-binary @- | jq -er .data.id
-}
-KEY=$(addProduct Keyboard 120)
-MOUSE=$(addProduct Mouse 40)
-echo "$KEY $MOUSE"
-curl -fsS "$API/products/$KEY/details" | jq .data
-curl -fsS "$API/products/search?categoryName=Electronics" | jq '.data[].title'
-curl -fsS "$API/products/categories" | jq .data
-for i in 1 2; do
-  curl -fsS "$API/products/$KEY" | jq .data.title
-  docker compose exec -T redis redis-cli TTL "product:summary:$KEY"
-done
+**CMD 2**
+
+```bat
+set "API=http://127.0.0.1:8080/api/v1"
 ```
 
-Details should show Electronics. Open the logs in A. Expect a cache miss followed by a hit within one minute. TTL should be positive. Returning the same JSON twice alone does not demonstrate a hit.
 
 
-
-**Final check in B** · Keep Spring running until you see `PASS`. Then stop A with Ctrl+C.
-
-```bash
-curl -fsS "$API/products/$KEY/details" | jq -e '.data.category == "Electronics"' &&
-  curl -fsS "$API/products/$KEY" | jq -e '.data.title == "Keyboard"' &&
-  test "$(docker compose exec -T redis redis-cli --raw TTL "product:summary:$KEY")" -gt 0 &&
-  echo "PASS: product and active cache key"
+```bat
+curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Keyboard\",\"price\":120,\"rating\":4.5,\"categoryId\":%CAT%}"
 ```
 
-- [ ] **Step 5 complete** · Both products exist. The application logs a cache miss and a hit, and the TTL is positive.
 
-If this fails, check the category ID and Redis port 6385. [Next step](#s6)
 
-<a id="s6"></a>
+```bat
+set /p "KEY=Enter keyboard ID: "
+```
 
-## Step 6 · Place and update an order
+
+
+```bat
+curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Mouse\",\"price\":40,\"rating\":4.0,\"categoryId\":%CAT%}"
+```
+
+
+
+```bat
+set /p "MOUSE=Enter mouse ID: "
+```
+
+
+
+```bat
+curl.exe -i "%API%/products/%KEY%/details"
+curl.exe -i "%API%/products/search?categoryName=Electronics"
+curl.exe -i "%API%/products/categories"
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%"
+docker compose exec -T redis redis-cli TTL product:summary:%KEY%
+```
+
+
+
+- [ ] **Step 5 passed** · Two 201 responses, Electronics in details, cache miss then hit, positive TTL.
+
+## Step 6 Orders
 
 An order can contain many products and a product can appear in many orders. Use a join entity because each pair also carries a quantity.
 
@@ -3145,7 +3066,7 @@ public enum OrderStatus {
 
 Save the header before assembling the lines.
 
-**Local change** · Map the ordinal explicitly to the SMALLINT in V1. Keep the enum order stable.
+**Fix** · Map the ordinal explicitly to the SMALLINT in V1. Keep the enum order stable.
 
 ```text
                  +------------------------------+
@@ -3454,13 +3375,11 @@ public class OrderRepositoryTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*OrderRepositoryTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*OrderRepositoryTest" --rerun-tasks
 ```
 
-**Pass** · 5 tests and zero failures. **If red** · Check the OrderStatus mapping and the soft-delete restriction.
+**Expected** · 5 tests and zero failures.
 
 
 
@@ -3468,7 +3387,7 @@ public class OrderRepositoryTest {
 
 The single-order path uses findByOrderId. The list path loads matching lines in one batch.
 
-**Local change** · Fetch the product for one order or a batch of order IDs.
+**Fix** · Fetch the product for one order or a batch of order IDs.
 
 ```text
  +--------------------------------------------------------------+
@@ -3695,13 +3614,11 @@ public class OrderProductsRepositoryTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*OrderProductsRepositoryTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*OrderProductsRepositoryTest" --rerun-tasks
 ```
 
-**Pass** · 4 tests and zero failures. **If red** · Check both foreign keys and the product fetch join.
+**Expected** · 4 tests and zero failures.
 
 
 
@@ -4182,7 +4099,7 @@ public class GetOrderSummaryResponseDto {
 
 Turn the join rows into line DTOs. Read product fields from the fetched associations.
 
-**Local change** · Group the fetched lines by order ID. This avoids one repository call per order.
+**Fix** · Group the fetched lines by order ID. This avoids one repository call per order.
 
 ```text
 +------------------------------------------------------------------+
@@ -4299,7 +4216,7 @@ createOrder
 
 Follow createOrder first, then getOrderSummary. The total uses current product prices. A real checkout should also store the agreed unit price on each line.
 
-**Local change** · Extend the transaction boundary to the read methods so the adapter runs inside the persistence context.
+**Fix** · Extend the transaction boundary to the read methods so the adapter runs inside the persistence context.
 
 ```text
 +----------------------------------------------------------+
@@ -5205,13 +5122,11 @@ public class OrderServiceTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*OrderServiceTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*OrderServiceTest" --rerun-tasks
 ```
 
-**Pass** · 24 tests and zero failures. **If red** · Compare the failed item action with its expected quantity change.
+**Expected** · 24 tests and zero failures.
 
 
 
@@ -5338,86 +5253,94 @@ public class OrderController {
 }
 ```
 
-Start Spring in terminal A. Run the following requests in B. Leave A running through the final HTTP check.
 
-```bash
-./gradlew bootRun
+
+### Run the API
+
+**CMD 1**
+
+```bat
+gradlew.bat bootRun
 ```
 
-### Submit the order and check both tables
+**CMD 2**
 
-```bash
-PAYLOAD=$(jq -nc --argjson k "$KEY" --argjson m "$MOUSE" \
-  '{orderItems:[{productId:$k,quantity:2},{productId:$m,quantity:1}]}')
-OID=$(curl -fsS "$API/orders" -H "$JSON" -d "$PAYLOAD" | jq -er .data.id)
-echo "$OID"
-summary() {
-  curl -fsS "$API/orders/$OID/summary" | jq '.data | {status,totalItems,totalPrice}'
-}
-summary
-shopSql "SELECT order_id,product_id,quantity FROM order_products WHERE order_id=$OID AND deleted_at IS NULL"
+```bat
+set "API=http://127.0.0.1:8080/api/v1"
 ```
 
-```json
-{"status":"PENDING","totalItems":3,"totalPrice":280.00}
+
+
+```bat
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":2},{\"productId\":%MOUSE%,\"quantity\":1}]}"
 ```
 
-### Change one line per request
 
-```bash
-changeLine() {
-  jq -nc --argjson id "$1" --arg op "$2" --argjson qty "$3" \
-    '{orderItems:[{productId:$id,action:$op,quantity:$qty}]}' |
-    curl -fsS -X PUT "$API/orders/$OID" -H "$JSON" --data-binary @- >/dev/null
-  summary
-}
-changeLine "$KEY" INCREMENT 1
-changeLine "$KEY" DECREMENT 1
-changeLine "$MOUSE" REMOVE 0
-changeLine "$MOUSE" ADD 2
-curl -fsS -X PUT "$API/orders/$OID" -H "$JSON" -d '{"status":"SHIPPED"}' | jq .data.status
-shopSql "SELECT product_id,quantity,deleted_at FROM order_products WHERE order_id=$OID"
+
+```bat
+set /p "OID=Enter order ID: "
+curl.exe -i "%API%/orders/%OID%/summary"
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT product_id,quantity FROM order_products WHERE order_id=%OID% AND deleted_at IS NULL"
 ```
 
-| Operation | Keyboards | Mice | Total |
-|---|---:|---:|---:|
-| Initial | 2 | 1 | 280 |
-| INCREMENT | 3 | 1 | 400 |
-| DECREMENT | 2 | 1 | 280 |
-| REMOVE | 2 | 0 | 240 |
-| ADD | 2 | 2 | 320 |
+**Expected** · PENDING, 3 units, 280.00.
 
-The removed row carries a deletion timestamp. ADD creates a fresh active row.
+**INCREMENT → 400.00**
 
-### Prove rollback and inspect the N+1 fix
-
-```bash
-shopSql "SELECT COUNT(*) FROM orders"
-curl -i "$API/orders" -H "$JSON" -d '{"orderItems":[{"productId":-1,"quantity":1}]}'
-shopSql "SELECT COUNT(*) FROM orders"
-curl -fsS "$API/orders" -H "$JSON" -d "$PAYLOAD" | jq .data.id
-curl -fsS "$API/orders" | jq '.data | length' 
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"INCREMENT\",\"quantity\":1}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
 ```
 
-Expect 404 and the same count before and after the failed POST. For the last GET alone, look for one header query and one line query joining products with an IN list. The original loop issued a line query per header. Use a small lab dataset because this endpoint has no pagination.
 
 
+**DECREMENT → 280.00**
 
-**Final check in B** · Keep Spring running until you see `PASS`. Then stop A with Ctrl+C.
-
-```bash
-curl -fsS "$API/orders/$OID/summary" |
-  jq -e '.data | .totalItems == 4 and .totalPrice == 320 and .status == "SHIPPED"' &&
-  echo "PASS: updated order"
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"DECREMENT\",\"quantity\":1}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
 ```
 
-- [ ] **Step 6 complete** · The updated total is 320. The rejected order leaves the row count unchanged.
 
-If this fails, check the transaction boundary and active order lines. [Next step](#s7)
 
-<a id="s7"></a>
+**REMOVE → 240.00**
 
-## Step 7 · Review a purchased product
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%MOUSE%,\"action\":\"REMOVE\",\"quantity\":0}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+
+
+**ADD → 320.00**
+
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%MOUSE%,\"action\":\"ADD\",\"quantity\":2}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+
+
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"status\":\"SHIPPED\"}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+### Check rollback and N+1
+
+```bat
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT COUNT(*) FROM orders"
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":-1,\"quantity\":1}]}"
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT COUNT(*) FROM orders"
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":1}]}"
+curl.exe -i "%API%/orders"
+```
+
+
+
+- [ ] **Step 6 passed** · SHIPPED, 4 units, 320.00. The failed POST returns 404 with no row count change. For the last GET, look for one header query and one batch query.
+
+## Step 7 Reviews
 
 ```text
 Review.order_id   ----> Order.id   = OID
@@ -5429,7 +5352,7 @@ Review.rating     ----> 4.5
 
 Two foreign keys enforce that both parents exist. They do not prove the product belongs to the order.
 
-**Local change** · Map comment to TEXT as declared in V3.
+**Fix** · Map comment to TEXT as declared in V3.
 
 ```text
                    +--------------------------+
@@ -5736,13 +5659,11 @@ public class ReviewRepositoryTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*ReviewRepositoryTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*ReviewRepositoryTest" --rerun-tasks
 ```
 
-**Pass** · 4 tests and zero failures. **If red** · Make sure the test saves both parents before the review.
+**Expected** · 4 tests and zero failures.
 
 
 
@@ -6270,13 +6191,11 @@ public class ReviewServiceTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*ReviewServiceTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*ReviewServiceTest" --rerun-tasks
 ```
 
-**Pass** · 11 tests and zero failures. **If red** · Verify the adapter and the matching repository method are mocked.
+**Expected** · 11 tests and zero failures.
 
 
 
@@ -6373,40 +6292,42 @@ public class ReviewController {
 }
 ```
 
-Start Spring in terminal A. Run the following requests in B. Leave A running through the final HTTP check.
 
-```bash
-./gradlew bootRun
+
+### Run the API
+
+**CMD 1**
+
+```bat
+gradlew.bat bootRun
 ```
 
-```bash
-REVIEW=$(jq -nc --argjson o "$OID" --argjson p "$KEY" \
-  '{order:{id:$o},product:{id:$p},rating:4.5,comment:"Great keyboard"}')
-RID=$(curl -fsS "$API/reviews" -H "$JSON" -d "$REVIEW" | jq -er .id)
-curl -fsS "$API/reviews/$RID" | jq
-curl -fsS "$API/reviews/product/$KEY" | jq '.[].id'
-curl -fsS "$API/reviews/order/$OID" | jq '.[].id' 
+**CMD 2**
+
+```bat
+set "API=http://127.0.0.1:8080/api/v1"
 ```
 
-Both lists should include `RID`. Before real use, validate membership in the order, rating bounds, positive quantities and duplicate line IDs.
 
 
-
-**Final check in B** · Keep Spring running until you see `PASS`. Then stop A with Ctrl+C.
-
-```bash
-curl -fsS "$API/reviews/product/$KEY" | jq -e --argjson id "$RID" 'any(.[]; .id == $id)' &&
-  curl -fsS "$API/reviews/order/$OID" | jq -e --argjson id "$RID" 'any(.[]; .id == $id)' &&
-  echo "PASS: both review lookups"
+```bat
+curl.exe -i "%API%/reviews" -H "Content-Type: application/json" -d "{\"order\":{\"id\":%OID%},\"product\":{\"id\":%KEY%},\"rating\":4.5,\"comment\":\"Great keyboard\"}"
 ```
 
-- [ ] **Step 7 complete** · The same review ID appears in both filtered lists.
+Use the top-level `id`.
 
-If this fails, check the two nested IDs in the request. [Next step](#s8)
+```bat
+set /p "RID=Enter review ID: "
+curl.exe -i "%API%/reviews/%RID%"
+curl.exe -i "%API%/reviews/product/%KEY%"
+curl.exe -i "%API%/reviews/order/%OID%"
+```
 
-<a id="s8"></a>
 
-## Step 8 · Verify the complete checkout
+
+- [ ] **Step 7 passed** · Both lists contain the same review ID.
+
+## Step 8 Full test suite
 
 ```text
 Mockito    --> Java service + mock repositories
@@ -6423,7 +6344,7 @@ E2E        --> HTTP + real MySQL + Redis
 
 Run the checkout through Spring MVC and JPA. The mocked cache keeps Redis out of this test.
 
-**Local change** · Remove the invalid Redis exclusion names and the override flag. The test already mocks ProductRedisCache.
+**Fix** · Remove the invalid Redis exclusion names and the override flag. The test already mocks ProductRedisCache.
 
 ```text
           +----------------------------------------+
@@ -6675,13 +6596,11 @@ public class EcomFlowIntegrationTest {
 }
 ```
 
-**Run now**
-
-```bash
-./gradlew test --tests '*EcomFlowIntegrationTest' --rerun-tasks
+```bat
+gradlew.bat test --tests "*EcomFlowIntegrationTest" --rerun-tasks
 ```
 
-**Pass** · 1 test and zero failures. **If red** · Start with the first failed HTTP assertion. This test uses H2 and a mocked cache.
+**Expected** · 1 test and zero failures.
 
 
 ### 59 · FlywayMySqlTest.java
@@ -6782,36 +6701,128 @@ class FlywayMySqlTest {
 }
 ```
 
-```bash
+```bat
 docker compose --profile it up -d --wait mysql-test
-./gradlew test -PmysqlIT --tests '*FlywayMySqlTest' --rerun-tasks
+gradlew.bat test -PmysqlIT --tests "*FlywayMySqlTest" --rerun-tasks
 ```
 
-**Pass** · Both database tests succeed. Open `build/reports/tests/test/index.html` now, before another run replaces the report. If startup fails, check `docker compose --profile it logs mysql-test` and port 3317.
+Expected · 2 MySQL tests pass.
 
-### Build the JAR only after all tests pass
+### Run all tests and build the JAR
 
-Leave the isolated MySQL container running for the full suite.
-
-```bash
-./gradlew clean test bootJar -PmysqlIT &&
-  test -s build/libs/fakecommerce.jar &&
-  echo "PASS: full suite and JAR"
-```
-
-```bash
+```bat
+gradlew.bat clean test bootJar -PmysqlIT
+start "" "build\reports\tests\test\index.html"
+dir build\libs\fakecommerce.jar
 docker compose --profile it stop mysql-test
 ```
 
+### Local checkout
+
+**CMD 1**
+
+```bat
+gradlew.bat bootRun
+```
+
+**CMD 2**
+
+```bat
+set "API=http://127.0.0.1:8080/api/v1"
+curl.exe -fsS http://127.0.0.1:8080/actuator/health
+```
+
+### Checkout commands
+
+Use this same sequence for local, Docker and Kubernetes. Enter fresh IDs from each response, one line at a time.
+
+**1 · Create a category and product**
+
+```bat
+curl.exe -i "%API%/categories" -H "Content-Type: application/json" -d "{\"name\":\"Electronics\"}"
+```
 
 
-- [ ] **Step 8 complete** · Confirm 82 tests, zero failures and zero skipped in the full report. Verify the JAR exists.
 
-If this fails, check the first failed suite in the HTML report. [Next step](#s9)
+```bat
+set /p "CAT=Enter category ID: "
+```
 
-<a id="s9"></a>
 
-## Step 9 · Run the entire checkout in Docker
+
+```bat
+curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Keyboard\",\"price\":120,\"rating\":4.5,\"categoryId\":%CAT%}"
+```
+
+
+
+```bat
+set /p "KEY=Enter keyboard ID: "
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%/details"
+```
+
+**2 · Order two keyboards, then add one**
+
+```bat
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":2}]}"
+```
+
+
+
+```bat
+set /p "OID=Enter order ID: "
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+
+
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"INCREMENT\",\"quantity\":1}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+**Expected** · 240.00 → 360.00.
+
+**3 · Post and retrieve a review**
+
+```bat
+curl.exe -i "%API%/reviews" -H "Content-Type: application/json" -d "{\"order\":{\"id\":%OID%},\"product\":{\"id\":%KEY%},\"rating\":4.5,\"comment\":\"Great keyboard\"}"
+```
+
+
+
+```bat
+set /p "RID=Enter review ID: "
+curl.exe -i "%API%/reviews/product/%KEY%"
+curl.exe -i "%API%/reviews/order/%OID%"
+```
+
+**4 · Delete only this checkout’s rows**
+
+Verify the IDs first. The GET requests after deletion should return 404.
+
+```bat
+echo %RID% %OID% %KEY% %CAT%
+```
+
+
+
+```bat
+curl.exe -i -X DELETE "%API%/reviews/%RID%"
+curl.exe -i -X DELETE "%API%/orders/%OID%"
+curl.exe -i "%API%/orders/%OID%"
+curl.exe -i -X DELETE "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i -X DELETE "%API%/categories/%CAT%"
+```
+
+
+
+- [ ] **Step 8 passed** · 82 tests passed, JAR built, totals verified, deleted items return 404.
+
+## Step 9 Docker
 
 ```text
 127.0.0.1:8080 --> app:8080
@@ -6841,95 +6852,32 @@ ENTRYPOINT ["java","-jar","/app/app.jar"]
 !build/libs/fakecommerce.jar
 ```
 
-```bash
+Stop the local JVM first.
+
+```bat
 docker compose --profile app up -d --build app
 docker compose logs --tail=40 app
-# Wait for Spring startup
-curl -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-### Run a fresh end-to-end checkout
+After startup, run in CMD 2.
 
-This external Python 3 client uses only the standard library. Run with assertions enabled. It creates unique rows and soft-deletes its own fixtures. A failed assertion leaves the affected rows for inspection.
-
-**`scripts/e2e.py`**
-
-```python
-import json
-import uuid
-from decimal import Decimal
-from urllib.request import Request, urlopen
-from urllib.error import HTTPError
-
-import os
-base = os.environ.get("SHOP_API", "http://127.0.0.1:8080/api/v1")
-tag = uuid.uuid4().hex[:10]
-
-def call(method, path, body=None, expected=200):
-    data = None if body is None else json.dumps(body).encode()
-    req = Request(base + path, data=data, method=method,
-                  headers={"Content-Type": "application/json"})
-    try:
-        with urlopen(req, timeout=15) as response:
-            status, raw = response.status, response.read()
-    except HTTPError as error:
-        status, raw = error.code, error.read()
-    print(method, path, status)
-    assert status == expected, (status, raw[:400])
-    return json.loads(raw, parse_float=Decimal) if raw else None
-
-category = call("POST", "/categories", {"name": "E2E-" + tag}, 201)["data"]["id"]
-product = call("POST", "/products", {
-    "categoryId": category, "title": "Keyboard-" + tag, "price": 120, "rating": 4.5
-}, 201)["data"]["id"]
-p = f"/products/{product}"
-for _ in range(2):
-    assert call("GET", p)["data"]["id"] == product
-assert call("GET", p + "/details")["data"]["category"] == "E2E-" + tag
-
-order = call("POST", "/orders", {
-    "orderItems": [{"productId": product, "quantity": 2}]
-}, 201)["data"]["id"]
-o = f"/orders/{order}"
-summary = call("GET", o + "/summary")["data"]
-assert summary["totalItems"] == 2 and summary["totalPrice"] == Decimal("240.00")
-call("PUT", o, {"orderItems": [{"productId": product, "action": "INCREMENT"}]})
-assert call("GET", o + "/summary")["data"]["totalPrice"] == Decimal("360.00")
-
-review = call("POST", "/reviews", {
-    "order": {"id": order}, "product": {"id": product},
-    "comment": "Course test", "rating": 4.5
-})["id"]
-assert any(r["id"] == review for r in call("GET", f"/reviews/order/{order}"))
-assert any(r["id"] == review for r in call("GET", f"/reviews/product/{product}"))
-
-call("DELETE", f"/reviews/{review}")
-call("DELETE", o)
-call("GET", o, expected=404)
-call("DELETE", p)
-call("GET", p, expected=404)
-call("DELETE", f"/categories/{category}")
-print("PASS", tag)
+```bat
+set "API=http://127.0.0.1:8080/api/v1"
+curl.exe -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-```bash
-python3 scripts/e2e.py
-docker compose logs app | grep -E 'Cache hit|Cache miss'
+Run the [checkout commands](#checkout-commands) using fresh IDs.
+
+```bat
+docker compose logs app | findstr /C:"Cache hit" /C:"Cache miss"
+docker compose --profile app down
 ```
 
-Expect `PASS` and a unique suffix. Only then stop Compose with `docker compose --profile app down`. The next environment starts with a separate database. The Compose volume remains available.
 
 
+- [ ] **Step 9 passed** · Health UP, 240 → 360, two expected 404 responses.
 
-- [ ] **Step 9 complete** · The checkout prints PASS on port 8080.
-
-If this fails, check docker compose logs app. [Next step](#s10)
-
-<a id="s10"></a>
-
-## Step 10 · Deploy the same image to local Kubernetes
-
-Use kind and kubectl in the same Docker environment. Docker Desktop can run Linux containers without enabling its built-in Kubernetes cluster. The first run downloads images. All application traffic stays local.
+## Step 10 Kubernetes
 
 ```text
 Laptop 127.0.0.1:8081
@@ -6945,26 +6893,17 @@ Laptop 127.0.0.1:8081
  MySQL pod --> PVC        Redis pod
 ```
 
-### Create a dedicated kind cluster
+### Create the local cluster
 
-Use a new cluster named `fc-lab`. For a repeat run, reuse your own existing lab cluster and skip creation. Explicit context selection keeps these commands away from other clusters.
-
-```bash
+```bat
 kind create cluster --name fc-lab --wait 120s
 kind load docker-image fakecommerce:local-v1 --name fc-lab
 kubectl --context kind-fc-lab get nodes
 kubectl --context kind-fc-lab get storageclass
 kubectl --context kind-fc-lab create namespace shop
-shopKube() {
-  kubectl --context kind-fc-lab --namespace shop "$@"
-}
 ```
 
-Check for a default storage class. MySQL needs a bound volume before it can start. Keep this terminal open for `shopKube`.
-
-### Start MySQL and Redis first
-
-These credentials are examples for this disposable cluster. Use the same user and password on subsequent restarts. MySQL initializes them only on an empty data directory.
+### MySQL and Redis
 
 **`k8s/01-data.yaml`**
 
@@ -7083,17 +7022,17 @@ spec:
           periodSeconds: 5
 ```
 
-```bash
-shopKube apply -f k8s/01-data.yaml
-shopKube get pvc
-shopKube rollout status deployment/mysql --timeout=6m
-shopKube rollout status deployment/redis --timeout=3m
-shopKube get pods,svc
+
+
+```bat
+kubectl --context kind-fc-lab -n shop apply -f k8s\01-data.yaml
+kubectl --context kind-fc-lab -n shop get pvc
+kubectl --context kind-fc-lab -n shop rollout status deployment/mysql --timeout=6m
+kubectl --context kind-fc-lab -n shop rollout status deployment/redis --timeout=3m
+kubectl --context kind-fc-lab -n shop get pods,svc
 ```
 
-### Start the Spring Boot pod
-
-`mysql` and `redis` are cluster DNS names. The API reads only the application credentials. The image is already inside kind. Flyway initializes this separate MySQL database on first startup.
+### Spring Boot
 
 **`k8s/02-shop.yaml`**
 
@@ -7175,94 +7114,97 @@ spec:
           failureThreshold: 5
 ```
 
-```bash
-shopKube apply -f k8s/02-shop.yaml
-shopKube rollout status deployment/shop --timeout=5m
-shopKube logs deployment/shop --tail=40
-shopKube port-forward service/shop 8081:80
+**CMD 1**
+
+```bat
+kubectl --context kind-fc-lab -n shop apply -f k8s\02-shop.yaml
+kubectl --context kind-fc-lab -n shop rollout status deployment/shop --timeout=5m
+kubectl --context kind-fc-lab -n shop logs deployment/shop --tail=40
+kubectl --context kind-fc-lab -n shop port-forward service/shop 8081:80
 ```
 
-### Repeat the checkout on port 8081
+**CMD 2**
 
-In a second terminal at the project root, check the dependency health, then run the same external client.
-
-```bash
-curl -fsS http://127.0.0.1:8081/actuator/health
-SHOP_API=http://127.0.0.1:8081/api/v1 python3 scripts/e2e.py
+```bat
+set "API=http://127.0.0.1:8081/api/v1"
+curl.exe -fsS http://127.0.0.1:8081/actuator/health
 ```
 
-Expect `UP` and `PASS` with a fresh suffix. The new cluster cannot see IDs stored in the Compose database. Stop the port forward with Ctrl+C before changing pods.
+Run the [checkout commands](#checkout-commands) on port 8081. Use fresh IDs. Stop forwarding with Ctrl+C in CMD 1.
 
-### Check that a second replica can read the same data
+### Test two replicas
 
-```bash
-shopKube scale deployment/shop --replicas=2
-shopKube rollout status deployment/shop --timeout=5m
-shopKube get pods -l app=shop
-shopKube port-forward service/shop 8081:80
+**CMD 1**
+
+```bat
+kubectl --context kind-fc-lab -n shop scale deployment/shop --replicas=2
+kubectl --context kind-fc-lab -n shop rollout status deployment/shop --timeout=5m
+kubectl --context kind-fc-lab -n shop get pods -l app=shop
 ```
 
-Run the E2E command again. Port forwarding selects one pod. To compare both replicas directly, stop forwarding and run the next block in the shell that defines `shopKube`. It creates a category through the first pod and reads it through the second.
+Enter the first running pod name.
 
-```bash
-(
-  mapfile -t pods < <(shopKube get pods -l app=shop -o name)
-  [ "${#pods[@]}" -eq 2 ] || exit 1
-  shopKube port-forward "${pods[0]}" 8082:8080 & first=$!
-  shopKube port-forward "${pods[1]}" 8083:8080 & second=$!
-  trap 'kill "$first" "$second" 2>/dev/null || true' EXIT
-  for port in 8082 8083; do
-    curl -fsS --retry 10 --retry-connrefused --retry-delay 1 \
-      "http://127.0.0.1:$port/actuator/health" || exit 1
-  done
-  id=$(curl -fsS http://127.0.0.1:8082/api/v1/categories \
-    -H 'Content-Type: application/json' -d '{"name":"Replica check"}' | jq -er .data.id) || exit 1
-  curl -fsS "http://127.0.0.1:8083/api/v1/categories/$id" | jq -e '.data.name == "Replica check"'
-)
+```bat
+set /p "POD1=First pod name: "
 ```
 
-Expect `true`. Both application instances read the same MySQL database. This experiment uses manual scaling and requires Bash 4 or newer.
+
+
+```bat
+kubectl --context kind-fc-lab -n shop port-forward pod/%POD1% 8082:8080
+```
+
+**CMD 2** · Enter the second pod name.
+
+```bat
+set /p "POD2=Second pod name: "
+```
 
 
 
-- [ ] **Step 10 complete** · The checkout prints PASS on 8081 and the two-pod read returns true.
+```bat
+kubectl --context kind-fc-lab -n shop port-forward pod/%POD2% 8083:8080
+```
 
-If this fails, check shopKube get pods and shopKube logs deployment/shop. [Return to the tree](#tree)
+**CMD 3** · Write through pod 1 and read through pod 2.
 
-### Rebuild after a Java change
+```bat
+curl.exe -i "http://127.0.0.1:8082/api/v1/categories" -H "Content-Type: application/json" -d "{\"name\":\"Replica check\"}"
+```
 
-```bash
-./gradlew bootJar
+
+
+```bat
+set /p "CAT=Enter category ID: "
+curl.exe -i "http://127.0.0.1:8083/api/v1/categories/%CAT%"
+```
+
+
+
+- [ ] **Step 10 passed** · Port 8081 passes checkout. Pod 2 returns Replica check with the same ID.
+
+### Rebuild after a code change
+
+Stop both port forwards with Ctrl+C.
+
+```bat
+gradlew.bat test bootJar
 docker build -t fakecommerce:local-v2 .
 kind load docker-image fakecommerce:local-v2 --name fc-lab
-shopKube set image deployment/shop shop=fakecommerce:local-v2
-shopKube rollout status deployment/shop --timeout=5m
 ```
 
-Update the image tag in `k8s/02-shop.yaml` to local-v2 before applying it again.
 
-After a rebuild, repeat the port forward on 8081 and the `SHOP_API` test before accepting the new image.
 
-### Diagnose a failed step
-
-| Symptom | First check |
-|---|---|
-| Port already in use | Stop the previous JVM or app container before switching modes. |
-| Flyway fails | Inspect the first migration error and database name. Preserve applied SQL checksums. |
-| Redis refuses the connection | Host uses 6385. Containers use redis:6379. |
-| Product lookup returns stale data | Inspect the summary key TTL and the delete path. Cache and database writes are separate. |
-| PVC stays Pending | Run `shopKube describe pvc shop-data` and check the cluster storage class. |
-| ErrImageNeverPull | Load the exact tag into fc-lab, then check `shopKube describe deployment shop`. |
-| Startup fails | Read `shopKube logs deployment/shop --previous` and `shopKube get events --sort-by=.metadata.creationTimestamp`. |
-
-### Stop the lab
-
-`docker compose --profile app --profile it down` removes the local Compose containers and retains the named MySQL volume. Stop port forwarding with Ctrl+C. To pause the cluster workloads without deleting the database, run the following.
-
-```bash
-shopKube scale deployment/shop deployment/mysql deployment/redis --replicas=0
+```bat
+kubectl --context kind-fc-lab -n shop set image deployment/shop shop=fakecommerce:local-v2
+kubectl --context kind-fc-lab -n shop rollout status deployment/shop --timeout=5m
+kubectl --context kind-fc-lab -n shop port-forward service/shop 8081:80
 ```
 
-To resume, scale mysql and redis back to 1, wait for their rollouts, then scale shop to 1. Only when you intend to discard the entire disposable cluster and its local database, run `kind delete cluster --name fc-lab`.
+Repeat the [checkout commands](#checkout-commands) on 8081. Update the image in `k8s/02-shop.yaml` before reapplying it.
 
-[Spring Boot 4 starters](https://docs.spring.io/spring-boot/4.0/reference/using/build-systems.html) · [kind image loading](https://kind.sigs.k8s.io/docs/user/quick-start/) · [Back to setup](#s1)
+### Pause the lab
+
+```bat
+kubectl --context kind-fc-lab -n shop scale deployment/shop deployment/mysql deployment/redis --replicas=0
+```
