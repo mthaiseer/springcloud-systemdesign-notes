@@ -340,13 +340,17 @@ The corresponding value is `5`.
 
 So we need:
 
-```cpp
+```text
 lower_bound(cumulative.begin(), cumulative.end(), K)
 ```
 
 because `lower_bound` finds the first element `>= K`.
 
 ## Correct C++ solution
+
+**Input / output contract**
+
+Read `T`. For each test case read `N M Q`, then `N` integers, `M` inclusive ranges `l r`, then `Q` positive ranks `K` (1-based). Print the answers on one line per test case, using `-1` for a rank greater than the multiset size.
 
 ```cpp
 #include <bits/stdc++.h>
@@ -429,6 +433,24 @@ int main() {
         }
     }
 }
+```
+
+**Sample input**
+
+```text
+1
+5 3 6
+8 3 5 3 10
+1 3
+2 4
+2 2
+1 4 5 6 7 8
+```
+
+**Expected output**
+
+```text
+3 3 5 5 8 -1
 ```
 
 ## Why `long long` is required

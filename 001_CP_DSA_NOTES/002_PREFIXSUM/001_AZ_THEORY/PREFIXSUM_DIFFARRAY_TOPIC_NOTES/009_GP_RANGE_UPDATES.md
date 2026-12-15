@@ -233,24 +233,73 @@ Because recurrence is linear, the boundary marks from different updates can simp
 
 ## C++ modulo MOD
 
+**Input / output contract**
+
+Read `n q ratio`, the initial array, then `q` updates `l r first`. All updates share the input ratio. Print the final array modulo `1000000007` with nonnegative residues. Ranges are 1-based inclusive.
+
 ```cpp
-vector<long long> d(n + 2, 0);
+#include <bits/stdc++.h>
+using namespace std;
 
-// powers[k] = r^k mod MOD
+const long long MOD = 1000000007LL;
 
-auto addGP = [&](int l, int r, long long a) {
-    int len = r - l + 1;
-    d[l] = (d[l] + a) % MOD;
-    d[r + 1] = (d[r + 1] - a * powers[len]) % MOD;
-};
+long long normalize(long long x) {
+    x %= MOD;
+    if (x < 0) x += MOD;
+    return x;
+}
 
-long long cur = 0;
-for (int i = 1; i <= n; ++i) {
-    cur = (d[i] + r * cur) % MOD;
-    if (cur < 0) cur += MOD;
-    a[i] = (a[i] + cur) % MOD;
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    int n, q;
+    long long ratio;
+    cin >> n >> q >> ratio;
+    ratio = normalize(ratio);
+
+    vector<long long> a(n + 1), d(n + 2, 0), powers(n + 1, 1);
+    for (int i = 1; i <= n; i++) {
+        cin >> a[i];
+        a[i] = normalize(a[i]);
+        powers[i] = powers[i - 1] * ratio % MOD;
+    }
+
+    while (q--) {
+        int l, r;
+        long long first;
+        cin >> l >> r >> first;
+        first = normalize(first);
+        int len = r - l + 1;
+
+        d[l] = normalize(d[l] + first);
+        d[r + 1] = normalize(d[r + 1] - first * powers[len] % MOD);
+    }
+
+    long long cur = 0;
+    for (int i = 1; i <= n; i++) {
+        cur = (d[i] + ratio * cur) % MOD;
+        a[i] = (a[i] + cur) % MOD;
+        cout << a[i] << (i == n ? '\n' : ' ');
+    }
 }
 ```
+
+**Sample input**
+
+```text
+6 1 2
+0 0 0 0 0 0
+2 5 3
+```
+
+**Expected output**
+
+```text
+0 3 6 12 24 0
+```
+
+This recurrence requires no modular inverse, so a zero ratio also works. Precompute powers up to `n` because the stop correction can use exponent `n`.
 
 ### Recognition signal
 

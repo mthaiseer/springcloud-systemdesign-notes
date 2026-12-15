@@ -57,15 +57,45 @@ Compressed array:
 
 ## Standard implementation
 
-```cpp
-vector<long long> vals = a;
-sort(vals.begin(), vals.end());
-vals.erase(unique(vals.begin(), vals.end()), vals.end());
+**Input / output contract**
 
-for (long long x : a) {
-    int rank = lower_bound(vals.begin(), vals.end(), x) - vals.begin();
-    cout << rank << ' ';
+Read `n`, followed by `n` integers. Print the zero-based compressed rank for each value in original order. `vals[rank]` recovers the original coordinate.
+
+```cpp
+#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    int n;
+    cin >> n;
+    vector<long long> a(n);
+    for (long long& x : a) cin >> x;
+
+    vector<long long> vals = a;
+    sort(vals.begin(), vals.end());
+    vals.erase(unique(vals.begin(), vals.end()), vals.end());
+
+    for (int i = 0; i < n; i++) {
+        int rank = lower_bound(vals.begin(), vals.end(), a[i]) - vals.begin();
+        cout << rank << (i == n - 1 ? '\n' : ' ');
+    }
 }
+```
+
+**Sample input**
+
+```text
+5
+40 2 100000000000 40 2
+```
+
+**Expected output**
+
+```text
+1 0 2 1 0
 ```
 
 ## Step 2 — Keep interval boundaries and real distances

@@ -145,6 +145,10 @@ change:  10  20  17  10
 
 ## C++
 
+**Input / output contract**
+
+Read `n m k`, the initial array, `m` operations `l r d`, and `k` operation-range queries `x y`. All ranges are 1-based and inclusive. Print the final array.
+
 ```cpp
 #include <bits/stdc++.h>
 using namespace std;
@@ -199,6 +203,24 @@ int main() {
         cout << a[i] + running << (i == n ? '\n' : ' ');
     }
 }
+```
+
+**Sample input**
+
+```text
+4 3 2
+1 2 3 4
+1 2 10
+2 4 5
+3 3 7
+1 2
+2 3
+```
+
+**Expected output**
+
+```text
+11 22 20 14
 ```
 
 ### Recognition signal

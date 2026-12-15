@@ -260,29 +260,59 @@ Final:
 
 ## C++
 
+**Input / output contract**
+
+Read `n q`, the initial array, then `q` updates `l r first step`. Add `first` at `l`, `first+step` at `l+1`, and so on. Print the final array. Ranges are 1-based inclusive. All coefficient products and sums must fit in `long long`.
+
 ```cpp
-vector<long long> diffC(n + 2, 0);
-vector<long long> diffB(n + 2, 0);
+#include <bits/stdc++.h>
+using namespace std;
 
-// add AP a, a+d, ... on [l,r]
-auto addAP = [&](int l, int r, long long a, long long d) {
-    long long C = d;
-    long long B = a - d * l;
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
 
-    diffC[l] += C;
-    diffC[r + 1] -= C;
+    int n, q;
+    cin >> n >> q;
 
-    diffB[l] += B;
-    diffB[r + 1] -= B;
-};
+    vector<long long> a(n + 1), diffC(n + 2, 0), diffB(n + 2, 0);
+    for (int i = 1; i <= n; i++) cin >> a[i];
 
-long long C = 0, B = 0;
-for (int i = 1; i <= n; ++i) {
-    C += diffC[i];
-    B += diffB[i];
-    long long addition = C * i + B;
-    a[i] += addition;
+    while (q--) {
+        int l, r;
+        long long first, step;
+        cin >> l >> r >> first >> step;
+
+        long long C = step;
+        long long B = first - step * l;
+        diffC[l] += C;
+        diffC[r + 1] -= C;
+        diffB[l] += B;
+        diffB[r + 1] -= B;
+    }
+
+    long long C = 0, B = 0;
+    for (int i = 1; i <= n; i++) {
+        C += diffC[i];
+        B += diffB[i];
+        a[i] += C * i + B;
+        cout << a[i] << (i == n ? '\n' : ' ');
+    }
 }
+```
+
+**Sample input**
+
+```text
+7 1
+0 0 0 0 0 0 0
+3 6 5 2
+```
+
+**Expected output**
+
+```text
+0 0 5 7 9 11 0
 ```
 
 ## Complexity and recognition

@@ -233,16 +233,109 @@ Here `S0` and `S1` are the same two range sums from Step 3. For `a=d=1`, this re
 
 ## C++
 
+**Input / output contract**
+
+Read `n q`, then `n` integers, then `q` queries `l r`. Each query restarts weights at 1. Print one weighted sum per line. All intermediate products and sums must fit in `long long`.
+
 ```cpp
-long long weightedQuery(
-    int l, int r,
-    const vector<long long>& p0,
-    const vector<long long>& p1
-) {
-    long long sumA  = p0[r] - p0[l - 1];
-    long long sumIA = p1[r] - p1[l - 1];
-    return sumIA - 1LL * (l - 1) * sumA;
+#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    int n, q;
+    cin >> n >> q;
+
+    vector<long long> p0(n + 1, 0), p1(n + 1, 0);
+    for (int i = 1; i <= n; i++) {
+        long long x;
+        cin >> x;
+        p0[i] = p0[i - 1] + x;
+        p1[i] = p1[i - 1] + 1LL * i * x;
+    }
+
+    while (q--) {
+        int l, r;
+        cin >> l >> r;
+        long long sumA = p0[r] - p0[l - 1];
+        long long sumIA = p1[r] - p1[l - 1];
+        cout << sumIA - 1LL * (l - 1) * sumA << '\n';
+    }
 }
+```
+
+**Sample input**
+
+```text
+5 3
+2 4 3 6 9
+2 4
+1 5
+3 3
+```
+
+**Expected output**
+
+```text
+28
+88
+3
+```
+
+**General AP weights — separate complete program**
+
+**Input / output contract**
+
+Read `n q`, then the array, then `q` queries `l r a d`. The first weight is `a` and the common difference is `d`. Print one sum per line. All intermediate arithmetic must fit in `long long`.
+
+```cpp
+#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    int n, q;
+    cin >> n >> q;
+
+    vector<long long> p0(n + 1, 0), p1(n + 1, 0);
+    for (int i = 1; i <= n; i++) {
+        long long x;
+        cin >> x;
+        p0[i] = p0[i - 1] + x;
+        p1[i] = p1[i - 1] + 1LL * i * x;
+    }
+
+    while (q--) {
+        int l, r;
+        long long a, d;
+        cin >> l >> r >> a >> d;
+        long long sumA = p0[r] - p0[l - 1];
+        long long sumIA = p1[r] - p1[l - 1];
+        cout << d * sumIA + (a - d * l) * sumA << '\n';
+    }
+}
+```
+
+**Sample input**
+
+```text
+5 3
+2 4 3 6 9
+2 4 1 1
+2 4 5 2
+3 3 -2 0
+```
+
+**Expected output**
+
+```text
+28
+95
+-6
 ```
 
 ### Pattern signal

@@ -183,28 +183,90 @@ In modular arithmetic, division by 4 uses its modular inverse.
 
 ## C++ modulo prime
 
+**Input / output contract**
+
+Read `n q ratio`, then `n` integers, then `q` queries `l r`. The ratio is fixed for all queries. Print each weighted sum modulo `1000000007` in `[0, MOD-1]`.
+
 ```cpp
-long long modPow(long long a, long long e, long long mod) {
+#include <bits/stdc++.h>
+using namespace std;
+
+const long long MOD = 1000000007LL;
+
+long long normalize(long long x) {
+    x %= MOD;
+    if (x < 0) x += MOD;
+    return x;
+}
+
+long long modPow(long long a, long long e) {
     long long ans = 1;
-    while (e) {
-        if (e & 1) ans = ans * a % mod;
-        a = a * a % mod;
+    while (e > 0) {
+        if (e & 1) ans = ans * a % MOD;
+        a = a * a % MOD;
         e >>= 1;
     }
     return ans;
 }
 
-// Precompute powR[i] = r^i and invPowR[i] = r^(-i)
-// G[i] = G[i-1] + A[i] * powR[i]
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
 
-long long gpQuery(int l, int r,
-                  const vector<long long>& G,
-                  const vector<long long>& invPowR,
-                  long long MOD) {
-    long long transformed = (G[r] - G[l - 1] + MOD) % MOD;
-    return transformed * invPowR[l] % MOD;
+    int n, q;
+    long long ratio;
+    cin >> n >> q >> ratio;
+    ratio = normalize(ratio);
+
+    vector<long long> a(n + 1), g(n + 1, 0);
+    vector<long long> powR(n + 1, 1), invPowR(n + 1, 1);
+    for (int i = 1; i <= n; i++) {
+        cin >> a[i];
+        a[i] = normalize(a[i]);
+    }
+
+    // Inverse exists only for a nonzero ratio modulo MOD.
+    if (ratio != 0) {
+        long long invR = modPow(ratio, MOD - 2);
+        for (int i = 1; i <= n; i++) {
+            powR[i] = powR[i - 1] * ratio % MOD;
+            invPowR[i] = invPowR[i - 1] * invR % MOD;
+            g[i] = (g[i - 1] + a[i] * powR[i]) % MOD;
+        }
+    }
+
+    while (q--) {
+        int l, r;
+        cin >> l >> r;
+        if (ratio == 0) {
+            cout << a[l] << '\n';
+        } else {
+            long long transformed = normalize(g[r] - g[l - 1]);
+            cout << transformed * invPowR[l] % MOD << '\n';
+        }
+    }
 }
 ```
+
+**Sample input**
+
+```text
+4 3 2
+3 5 2 4
+2 4
+1 4
+3 3
+```
+
+**Expected output**
+
+```text
+25
+53
+2
+```
+
+**Zero-ratio case:** if `ratio % MOD == 0`, all weights after the first are zero; the answer is simply `A[L] mod MOD`. This explicit branch avoids attempting an inverse of zero. Negative inputs are normalized before modular multiplication.
 
 ### Recognition signal
 

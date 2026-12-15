@@ -124,7 +124,7 @@ length
 
 Therefore:
 
-```cpp
+```text
 i - first[pref]
 ```
 
@@ -144,7 +144,7 @@ To maximize this length, `oldIndex` should be as small as possible.
 
 Therefore:
 
-```cpp
+```text
 if (!first.count(pref))
     first[pref] = i;
 ```
@@ -186,7 +186,7 @@ prefix value:       0    -1     0    -1     0
 
 Initialize:
 
-```cpp
+```text
 first[0] = -1;
 ```
 
@@ -272,7 +272,14 @@ So the answer is `4`.
 
 ## C++ O(N)
 
+**Input / output contract**
+
+Read `n`, followed by `n` binary values. Print the maximum balanced subarray length (0 if no such nonempty subarray exists). Internal indices are 0-based.
+
 ```cpp
+#include <bits/stdc++.h>
+using namespace std;
+
 int findMaxLength(vector<int>& nums) {
     unordered_map<int, int> first;
     first[0] = -1;
@@ -292,6 +299,30 @@ int findMaxLength(vector<int>& nums) {
 
     return ans;
 }
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    int n;
+    cin >> n;
+    vector<int> nums(n);
+    for (int& x : nums) cin >> x;
+    cout << findMaxLength(nums) << '\n';
+}
+```
+
+**Sample input**
+
+```text
+4
+0 1 0 1
+```
+
+**Expected output**
+
+```text
+4
 ```
 
 ### General pattern

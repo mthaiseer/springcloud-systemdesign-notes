@@ -116,6 +116,10 @@ answer = P[5] - P[2]
 
 ## C++
 
+**Input / output contract**
+
+Read `n q`, then `n` integers, then `q` lines `l r` (1-based, inclusive). Print one range sum per line. All sums must fit in `long long`.
+
 ```cpp
 #include <bits/stdc++.h>
 using namespace std;
@@ -140,6 +144,24 @@ int main() {
         cout << pref[r] - pref[l - 1] << '\n';
     }
 }
+```
+
+**Sample input**
+
+```text
+7 3
+2 9 6 3 7 2 1
+3 5
+1 7
+4 4
+```
+
+**Expected output**
+
+```text
+16
+30
+3
 ```
 
 ### Complexity

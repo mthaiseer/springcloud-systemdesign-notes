@@ -110,22 +110,53 @@ Add the reconstructed changes to the original array. For example, with an initia
 
 ## C++
 
+**Input / output contract**
+
+Read `n q`, the initial array, then `q` updates `l r x`. Print the final array on one line. Ranges are 1-based inclusive; all accumulated values must fit in `long long`.
+
 ```cpp
-vector<long long> diff(n + 2, 0);
+#include <bits/stdc++.h>
+using namespace std;
 
-while (q--) {
-    int l, r;
-    long long x;
-    cin >> l >> r >> x;
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
 
-    diff[l] += x;
-    diff[r + 1] -= x;
+    int n, q;
+    cin >> n >> q;
+
+    vector<long long> a(n + 1), diff(n + 2, 0);
+    for (int i = 1; i <= n; i++) cin >> a[i];
+
+    while (q--) {
+        int l, r;
+        long long x;
+        cin >> l >> r >> x;
+        diff[l] += x;
+        diff[r + 1] -= x;
+    }
+
+    for (int i = 1; i <= n; i++) {
+        diff[i] += diff[i - 1];
+        a[i] += diff[i];
+        cout << a[i] << (i == n ? '\n' : ' ');
+    }
 }
+```
 
-for (int i = 1; i <= n; ++i) {
-    diff[i] += diff[i - 1];
-    a[i] += diff[i];
-}
+**Sample input**
+
+```text
+8 2
+0 0 0 0 0 0 0 0
+2 5 3
+3 6 2
+```
+
+**Expected output**
+
+```text
+0 3 5 5 5 2 0 0
 ```
 
 ### Complexity

@@ -118,6 +118,10 @@ Between two event times, active cost is constant.
 
 ## C++
 
+**Input / output contract**
+
+Read `n C`, then `n` lines `a b c` (inclusive service days and daily cost). Print the minimum total cost. Assume nonnegative costs and that `b+1` and total costs fit in `long long`.
+
 ```cpp
 #include <bits/stdc++.h>
 using namespace std;
@@ -157,6 +161,20 @@ int main() {
 
     cout << ans << '\n';
 }
+```
+
+**Sample input**
+
+```text
+2 10
+2 4 6
+4 5 5
+```
+
+**Expected output**
+
+```text
+27
 ```
 
 ### Complexity

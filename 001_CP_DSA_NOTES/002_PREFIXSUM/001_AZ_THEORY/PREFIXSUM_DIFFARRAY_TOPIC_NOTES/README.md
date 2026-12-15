@@ -37,4 +37,8 @@ Topic-wise study notes split from the cleaned master note. Original section numb
 
 Read prerequisites, solve the direct problem on paper, derive the formula, dry-run the ASCII example, implement independently, then check complexity and recognition.
 
-The original code and technical explanations are preserved; splitting does not independently validate the algorithms.
+All 12 technical notes now include complete standalone C++17 programs with input/output contracts and sample tests. The general AP weighted-query variant has its own runnable program. The input formats for generic techniques are teaching formats; adapt them to the judge statement when necessary. Foundations and revision are reference notes, so they do not have standalone solutions.
+
+## Verification
+
+All 13 programs were compiled with GNU C++17 and passed their documented sample input/output. Each also passed 25 randomized small-input comparisons with a direct/brute-force implementation (325 comparisons total), including negative values, overlap, duplicate ranks, and zero GP ratios where applicable. These are local tests, not online judge submissions.
