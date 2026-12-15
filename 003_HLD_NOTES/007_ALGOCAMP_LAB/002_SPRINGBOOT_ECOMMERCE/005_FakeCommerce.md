@@ -339,37 +339,80 @@ Next → [2 Class relationships](#step-2-class-relationships)
 
 ## Step 2 Class relationships
 
-### Which class owns each relationship?
+### Read the numbers at each end
+
+**1** means exactly one. `0..*` means zero or more. The foreign key (FK) on the many side points to the primary key (PK) on the one side.
+
+### A · One category can contain many products
 
 ```text
-+----------------+     +-------------------+
-| Category       |     | Product           |
-+----------------+     +-------------------+
-| id             |<----| category_id       |
-| name           |     | id, price         |
-+----------------+     +-------------------+
-                                ^
-                                | product_id
-+----------------+     +-------------------+
-| Order          |     | OrderProducts     |
-+----------------+     +-------------------+
-| id             |<----| order_id          |
-| status         |     | product_id        |
-+----------------+     | quantity          |
-                       +-------------------+
-
-Order.id <--- Review.order_id
-              Review.product_id ---> Product.id
++-----------------+                 +------------------------+
+|     Category    | 1 -------- 0..* |        Product         |
++-----------------+                 +------------------------+
+| id  [PK]        |                 | category_id  [FK]      |
++-----------------+                 +------------------------+
 ```
 
-| Parent | Child | Relationship |
+| Category ID | Product ID | Product |
 |---|---|---|
-| Category | Product | One category can contain many products |
-| Order | OrderProducts | One order can have many lines |
-| Product | OrderProducts | One product can appear in many orders |
-| Order and Product | Review | Each review refers to one of each |
+| 10 | 101 | Keyboard |
+| 10 | 102 | Mouse |
 
-The child stores the foreign key. In Java it holds a `@ManyToOne` reference. `BaseEntity` supplies the ID and audit fields to all five entities.
+Both products belong to Electronics (10). A new category can start empty. Each saved product must have one category.
+
+### B · An order contains lines, and each line names one product
+
+```text
++-----------------+                 +------------------------+
+|      Order      | 1 -------- 0..* |     OrderProducts      |
++-----------------+                 +------------------------+
+| id  [PK]        |                 | order_id  [FK]         |
++-----------------+                 +------------------------+
+
++-----------------+                 +------------------------+
+|     Product     | 1 -------- 0..* |     OrderProducts      |
++-----------------+                 +------------------------+
+| id  [PK]        |                 | product_id  [FK]       |
++-----------------+                 +------------------------+
+```
+
+| Order ID | Product ID | Quantity |
+|---|---|---:|
+| 501 | 101 · Keyboard | 2 |
+| 501 | 102 · Mouse | 1 |
+| 502 | 101 · Keyboard | 4 |
+
+Read down the first column. Order 501 has two lines. Read down the second. Keyboard 101 appears in two orders. This is **many-to-many through OrderProducts**. Each line stores its own quantity.
+
+### C · Each review belongs to one order and one product
+
+```text
++-----------------+                 +------------------------+
+|      Order      | 1 -------- 0..* |         Review         |
++-----------------+                 +------------------------+
+| id  [PK]        |                 | order_id  [FK]         |
++-----------------+                 +------------------------+
+
++-----------------+                 +------------------------+
+|     Product     | 1 -------- 0..* |         Review         |
++-----------------+                 +------------------------+
+| id  [PK]        |                 | product_id  [FK]       |
++-----------------+                 +------------------------+
+```
+
+Review 901 can refer to order 501 and keyboard 101. Both keys sit in the same review row. The two foreign keys alone cannot prove that the order contains the product.
+
+### Match the diagram to the Java fields
+
+| One side | Many side owns the reference | SQL foreign key |
+|---|---|---|
+| Category | `Product.category` | `products.category_id` |
+| Order | `OrderProducts.order` | `order_products.order_id` |
+| Product | `OrderProducts.product` | `order_products.product_id` |
+| Order | `Review.order` | `reviews.order_id` |
+| Product | `Review.product` | `reviews.product_id` |
+
+The Java classes use `@ManyToOne` on the child. The parent has no `@OneToMany` collection. All five entities inherit `id` and audit fields from `BaseEntity`.
 
 ### Build order and request flow
 
@@ -401,21 +444,13 @@ The numbers show the order you write the code. At runtime the controller calls a
 | Submit review | Review → Order and Product | Both lookups find the review |
 | Order a missing product | OrderService → ProductRepository | 404 and no committed order |
 
-An order can contain many products and a product can appear in many orders. Use a join entity because each pair also carries a quantity.
-
 ```text
-+-----------+      +--------------------+      +-----------+
-| Order     |      | OrderProducts      |      | Product   |
-+-----------+      +--------------------+      +-----------+
-| id = O    |<-----| order_id   = O     |      | id = K    |
-| PENDING   |      | product_id = K     |----->| price 120 |
-+-----------+      | quantity   = 2     |      +-----------+
-                   +--------------------+
-                   second row: O, M, 1
-                   total: 2 * 120 + 1 * 40 = 280
+Order 501
+  +-- Keyboard 101     2 x 120 = 240
+  +-- Mouse    102     1 x  40 =  40
+                       -------------
+                       3 units   280
 ```
-
-**Why a separate class?** Quantity belongs to the order line. The same keyboard can have different quantities in different orders.
 
 ## Step 4 Entities
 
@@ -626,27 +661,16 @@ public class BaseEntity {
 Start with the parent. Deletion sets deleted_at and normal reads skip that row.
 
 ```text
-                  +--------------------------+
-                  |         Category         |
-                  +--------------------------+
-                  | - String name            |
-                  +--------------------------+
-                  | + getName() : String     |
-                  +--------------------------+
-                                |
-               +----------------+-----------------+
-               |                                  |
-            extends                      referenced by 0..*
-               |                                  |
-               v                                  v
-+----------------------------+      +--------------------------+
-|         BaseEntity         |      |         Product          |
-+----------------------------+      +--------------------------+
-| - Long id                  |      | - String title           |
-| - LocalDateTime createdAt  |      | - BigDecimal price       |
-+----------------------------+      +--------------------------+
-| + getId() : Long           |      | + getTitle() : String    |
-+----------------------------+      +--------------------------+
++--------------------------------+
+|            Category            |
++--------------------------------+
+| - Long id (inherited)          |
+| - String name                  |
++--------------------------------+
+| + getName() : String           |
++--------------------------------+
+
+Category  1 ------ 0..* Product         via category_id
 ```
 
 **`src/main/java/com/example/FakeCommerce/schema/Category.java`**
@@ -691,34 +715,19 @@ Many products can share one category. Product owns the join column. Category nee
 **Fix** · Exclude the lazy category from direct JSON serialization. The details DTO exposes its name.
 
 ```text
-          +------------------------------------------+
-          |                 Product                  |
-          +------------------------------------------+
-          | - String title                           |
-          | - String description                     |
-          | - BigDecimal price                       |
-          | - Category category                      |
-          | - String image                           |
-          | - BigDecimal rating                      |
-          +------------------------------------------+
-          | + getTitle() : String                    |
-          | + getCategory() : Category               |
-          | + setCategory(Category category) : void  |
-          +------------------------------------------+
-                                |
-               +----------------+-----------------+
-               |                                  |
-            extends                         belongs to 1
-               |                                  |
-               v                                  v
-+----------------------------+      +--------------------------+
-|         BaseEntity         |      |         Category         |
-+----------------------------+      +--------------------------+
-| - Long id                  |      | - String name            |
-| - LocalDateTime createdAt  |      +--------------------------+
-+----------------------------+      | + getName() : String     |
-| + getId() : Long           |      +--------------------------+
-+----------------------------+
++--------------------------------+
+|            Product             |
++--------------------------------+
+| - Long id (inherited)          |
+| - String title                 |
+| - BigDecimal price             |
+| - Category category            |
++--------------------------------+
+| + getCategory() : Category     |
++--------------------------------+
+
+Category  1 ------ 0..* Product         via category_id
+products.category_id  --->  categories.id
 ```
 
 **`src/main/java/com/example/FakeCommerce/schema/Product.java`**
@@ -827,27 +836,17 @@ Save the header before assembling the lines.
 **Fix** · Map the ordinal explicitly to the SMALLINT in V1. Keep the enum order stable.
 
 ```text
-                 +------------------------------+
-                 |            Order             |
-                 +------------------------------+
-                 | - OrderStatus status         |
-                 +------------------------------+
-                 | + getStatus() : OrderStatus  |
-                 +------------------------------+
-                                 |
-               +-----------------+-----------------+
-               |                                   |
-            extends                           status 0..1
-               |                                   |
-               v                                   v
-+----------------------------+      +----------------------------+
-|         BaseEntity         |      |        OrderStatus         |
-+----------------------------+      +----------------------------+
-| - Long id                  |      | PENDING                    |
-| - LocalDateTime createdAt  |      | SHIPPED                    |
-+----------------------------+      +----------------------------+
-| + getId() : Long           |      | + values() : OrderStatus[] |
-+----------------------------+      +----------------------------+
++--------------------------------+
+|             Order              |
++--------------------------------+
+| - Long id (inherited)          |
+| - OrderStatus status           |
++--------------------------------+
+| + getStatus() : OrderStatus    |
++--------------------------------+
+
+Order     1 ------ 0..* OrderProducts   via order_id
+Order     1 ------ 0..* Review          via order_id
 ```
 
 **`src/main/java/com/example/FakeCommerce/schema/Order.java`**
@@ -892,33 +891,20 @@ public class Order extends BaseEntity {
 Each row points to exactly one order and one product. The two ManyToOne mappings own both foreign keys.
 
 ```text
-             +--------------------------------------+
-             |            OrderProducts             |
-             +--------------------------------------+
-             | - Order order                        |
-             | - Product product                    |
-             | - Integer quantity                   |
-             +--------------------------------------+
-             | + getOrder() : Order                 |
-             | + getProduct() : Product             |
-             | + getQuantity() : Integer            |
-             | + setOrder(Order order) : void       |
-             | + setProduct(Product product) : void |
-             +--------------------------------------+
-                                 |
-                +----------------+------------------+
-                |                                   |
-          belongs to 1                        references 1
-                |                                   |
-                v                                   v
-+------------------------------+      +--------------------------+
-|            Order             |      |         Product          |
-+------------------------------+      +--------------------------+
-| - OrderStatus status         |      | - String title           |
-+------------------------------+      | - BigDecimal price       |
-| + getStatus() : OrderStatus  |      +--------------------------+
-+------------------------------+      | + getTitle() : String    |
-                                      +--------------------------+
++--------------------------------+
+|         OrderProducts          |
++--------------------------------+
+| - Order order                  |
+| - Product product              |
+| - Integer quantity             |
++--------------------------------+
+| + getOrder() : Order           |
+| + getProduct() : Product       |
+| + getQuantity() : Integer      |
++--------------------------------+
+
+Order     1 ------ 0..* OrderProducts   via order_id
+Product   1 ------ 0..* OrderProducts   via product_id
 ```
 
 **`src/main/java/com/example/FakeCommerce/schema/OrderProducts.java`**
@@ -973,31 +959,20 @@ Two foreign keys enforce that both parents exist. They do not prove the product 
 **Fix** · Map comment to TEXT as declared in V3.
 
 ```text
-                   +--------------------------+
-                   |          Review          |
-                   +--------------------------+
-                   | - String comment         |
-                   | - Order order            |
-                   | - Product product        |
-                   | - BigDecimal rating      |
-                   +--------------------------+
-                   | + getOrder() : Order     |
-                   | + getProduct() : Product |
-                   +--------------------------+
-                                 |
-              +------------------+----------------+
-              |                                   |
-          reviews 1                          refers to 1
-              |                                   |
-              v                                   v
-+--------------------------+      +------------------------------+
-|         Product          |      |            Order             |
-+--------------------------+      +------------------------------+
-| - String title           |      | - OrderStatus status         |
-| - BigDecimal price       |      +------------------------------+
-+--------------------------+      | + getStatus() : OrderStatus  |
-| + getTitle() : String    |      +------------------------------+
-+--------------------------+
++--------------------------------+
+|             Review             |
++--------------------------------+
+| - Order order                  |
+| - Product product              |
+| - BigDecimal rating            |
+| - String comment               |
++--------------------------------+
+| + getOrder() : Order           |
+| + getProduct() : Product       |
++--------------------------------+
+
+Order     1 ------ 0..* Review          via order_id
+Product   1 ------ 0..* Review          via product_id
 ```
 
 **`src/main/java/com/example/FakeCommerce/schema/Review.java`**
