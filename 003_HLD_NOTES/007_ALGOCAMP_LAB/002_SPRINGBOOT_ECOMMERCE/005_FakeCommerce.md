@@ -1,16 +1,22 @@
-# 005 · FakeCommerce | Windows CMD
+# 005 · FakeCommerce | Build from the database up
 
-[1 Setup](#step-1-setup) · [2 Flyway](#step-2-flyway) · [3 Shared classes](#step-3-shared-classes) · [4 Categories](#step-4-categories) · [5 Products](#step-5-products) · [6 Orders](#step-6-orders) · [7 Reviews](#step-7-reviews) · [8 Full test suite](#step-8-full-test-suite) · [9 Docker](#step-9-docker) · [10 Kubernetes](#step-10-kubernetes)
+| Phase | Steps |
+|---|---|
+| Design | [1 Project setup](#step-1-project-setup) · [2 Class relationships](#step-2-class-relationships) · [3 Use cases](#step-3-use-cases) |
+| Data | [4 Entities](#step-4-entities) · [5 Repositories](#step-5-repositories) · [6 DTOs](#step-6-dtos) |
+| Application | [7 Adapters and cache](#step-7-adapters-and-cache) · [8 Services](#step-8-services) · [9 Controllers](#step-9-controllers) |
+| Verify | [10 Integration tests](#step-10-integration-tests) · [11 Docker dependencies](#step-11-docker-dependencies) · [12 Local API](#step-12-local-api) |
+| Deploy | [13 Docker image](#step-13-docker-image) · [14 Kubernetes](#step-14-kubernetes) |
 
-**Java 21 · Spring Boot 4.0.2 · Gradle · MySQL 8.4 · Redis · Docker Desktop · kind**
+## Step 1 Project setup
 
-Open two Command Prompt windows in the project folder. Use CMD 1 for the server and CMD 2 for requests. Run one command at a time. Stop the server with Ctrl+C before the next build.
+**Java 21 · Spring Boot 4.0.2 · Gradle 8.14.3 · Windows CMD**
 
-## Step 1 Setup
+Create an empty `FakeCommerce` folder. Set the IntelliJ project SDK and Gradle JVM to Java 21. Run commands from the project root.
 
 ### Project tree
 
-`[4]` means create the file in step 4.
+Numbers in brackets show when to create each file. [Jump to Gradle](#gradle).
 
 ```text
 FakeCommerce/
@@ -19,103 +25,103 @@ FakeCommerce/
 │       ├── gradle-wrapper.jar  [1]
 │       └── gradle-wrapper.properties  [1]
 ├── k8s/
-│   ├── 01-data.yaml  [10]
-│   └── 02-shop.yaml  [10]
+│   ├── 01-data.yaml  [14]
+│   └── 02-shop.yaml  [14]
 ├── src/
 │   ├── main/
 │   │   ├── java/
 │   │   │   └── com/example/FakeCommerce/
 │   │   │       ├── adapters/
-│   │   │       │   ├── OrderAdapter.java  [6]
+│   │   │       │   ├── OrderAdapter.java  [7]
 │   │   │       │   └── ReviewAdapter.java  [7]
 │   │   │       ├── config/
-│   │   │       │   └── JpaAuditingConfig.java  [3]
+│   │   │       │   └── JpaAuditingConfig.java  [4]
 │   │   │       ├── controllers/
-│   │   │       │   ├── CategoryController.java  [4]
-│   │   │       │   ├── OrderController.java  [6]
-│   │   │       │   ├── ProductController.java  [5]
-│   │   │       │   └── ReviewController.java  [7]
+│   │   │       │   ├── CategoryController.java  [9]
+│   │   │       │   ├── OrderController.java  [9]
+│   │   │       │   ├── ProductController.java  [9]
+│   │   │       │   └── ReviewController.java  [9]
 │   │   │       ├── dtos/
-│   │   │       │   ├── CreateCategoryRequestDto.java  [4]
+│   │   │       │   ├── CreateCategoryRequestDto.java  [6]
 │   │   │       │   ├── CreateOrderRequestDTO.java  [6]
-│   │   │       │   ├── CreateProductRequestDto.java  [5]
+│   │   │       │   ├── CreateProductRequestDto.java  [6]
 │   │   │       │   ├── GetOrderResponseDto.java  [6]
 │   │   │       │   ├── GetOrderSummaryResponseDto.java  [6]
-│   │   │       │   ├── GetProductResponseDto.java  [5]
-│   │   │       │   ├── GetProductWithDetailsResponseDto.java  [5]
-│   │   │       │   ├── GetReviewResponseDto.java  [7]
+│   │   │       │   ├── GetProductResponseDto.java  [6]
+│   │   │       │   ├── GetProductWithDetailsResponseDto.java  [6]
+│   │   │       │   ├── GetReviewResponseDto.java  [6]
 │   │   │       │   ├── OrderItemAction.java  [6]
 │   │   │       │   ├── OrderItemActionDto.java  [6]
 │   │   │       │   ├── OrderItemRequestDto.java  [6]
 │   │   │       │   ├── OrderItemResponseDto.java  [6]
 │   │   │       │   └── UpdateOrderRequestDto.java  [6]
 │   │   │       ├── exceptions/
-│   │   │       │   ├── BadRequestException.java  [3]
-│   │   │       │   ├── GlobalExceptionHandler.java  [3]
-│   │   │       │   ├── ResourceDeletionException.java  [3]
-│   │   │       │   └── ResourceNotFoundException.java  [3]
+│   │   │       │   ├── BadRequestException.java  [8]
+│   │   │       │   ├── GlobalExceptionHandler.java  [9]
+│   │   │       │   ├── ResourceDeletionException.java  [8]
+│   │   │       │   └── ResourceNotFoundException.java  [8]
 │   │   │       ├── repositories/
-│   │   │       │   ├── CategoryRepository.java  [4]
-│   │   │       │   ├── OrderproductsRepository.java  [6]
-│   │   │       │   ├── OrderRespository.java  [6]
+│   │   │       │   ├── CategoryRepository.java  [5]
+│   │   │       │   ├── OrderproductsRepository.java  [5]
+│   │   │       │   ├── OrderRespository.java  [5]
 │   │   │       │   ├── ProductRepository.java  [5]
-│   │   │       │   └── ReviewRepository.java  [7]
+│   │   │       │   └── ReviewRepository.java  [5]
 │   │   │       ├── schema/
-│   │   │       │   ├── BaseEntity.java  [3]
+│   │   │       │   ├── BaseEntity.java  [4]
 │   │   │       │   ├── Category.java  [4]
-│   │   │       │   ├── Order.java  [6]
-│   │   │       │   ├── OrderProducts.java  [6]
-│   │   │       │   ├── OrderStatus.java  [6]
-│   │   │       │   ├── Product.java  [5]
-│   │   │       │   └── Review.java  [7]
+│   │   │       │   ├── Order.java  [4]
+│   │   │       │   ├── OrderProducts.java  [4]
+│   │   │       │   ├── OrderStatus.java  [4]
+│   │   │       │   ├── Product.java  [4]
+│   │   │       │   └── Review.java  [4]
 │   │   │       ├── services/
 │   │   │       │   ├── cache/
-│   │   │       │   │   └── ProductRedisCache.java  [5]
-│   │   │       │   ├── CategoryService.java  [4]
-│   │   │       │   ├── OrderService.java  [6]
-│   │   │       │   ├── ProductService.java  [5]
-│   │   │       │   └── ReviewService.java  [7]
+│   │   │       │   │   └── ProductRedisCache.java  [7]
+│   │   │       │   ├── CategoryService.java  [8]
+│   │   │       │   ├── OrderService.java  [8]
+│   │   │       │   ├── ProductService.java  [8]
+│   │   │       │   └── ReviewService.java  [8]
 │   │   │       ├── utils/
-│   │   │       │   └── ApiResponse.java  [3]
-│   │   │       └── FakeCommerceApplication.java  [2]
+│   │   │       │   └── ApiResponse.java  [6]
+│   │   │       └── FakeCommerceApplication.java  [1]
 │   │   └── resources/
 │   │       ├── db/
 │   │       │   └── migration/
-│   │       │       ├── V1__init_schema.sql  [2]
-│   │       │       ├── V2__update_rating_to_decimal.sql  [2]
-│   │       │       ├── V3__add_reviews_table.sql  [2]
-│   │       │       └── V4__add_product_price_index.sql  [2]
-│   │       └── application.yml  [2]
+│   │       │       ├── V1__init_schema.sql  [4]
+│   │       │       ├── V2__update_rating_to_decimal.sql  [4]
+│   │       │       ├── V3__add_reviews_table.sql  [4]
+│   │       │       └── V4__add_product_price_index.sql  [4]
+│   │       └── application.yml  [11]
 │   └── test/
 │       ├── java/
 │       │   └── com/example/FakeCommerce/
 │       │       ├── config/
-│       │       │   └── TestJpaConfig.java  [4]
+│       │       │   └── TestJpaConfig.java  [5]
 │       │       ├── controllers/
-│       │       │   └── CategoryControllerTest.java  [4]
+│       │       │   └── CategoryControllerTest.java  [9]
 │       │       ├── integration/
-│       │       │   ├── EcomFlowIntegrationTest.java  [8]
-│       │       │   └── FlywayMySqlTest.java  [8]
+│       │       │   ├── EcomFlowIntegrationTest.java  [10]
+│       │       │   └── FlywayMySqlTest.java  [11]
 │       │       ├── repositories/
-│       │       │   ├── CategoryRepositoryTest.java  [4]
-│       │       │   ├── OrderProductsRepositoryTest.java  [6]
-│       │       │   ├── OrderRepositoryTest.java  [6]
+│       │       │   ├── CategoryRepositoryTest.java  [5]
+│       │       │   ├── OrderProductsRepositoryTest.java  [5]
+│       │       │   ├── OrderRepositoryTest.java  [5]
 │       │       │   ├── ProductRepositoryTest.java  [5]
-│       │       │   └── ReviewRepositoryTest.java  [7]
+│       │       │   └── ReviewRepositoryTest.java  [5]
 │       │       ├── services/
-│       │       │   ├── CategoryServiceTest.java  [4]
-│       │       │   ├── OrderServiceTest.java  [6]
-│       │       │   ├── ProductServiceTest.java  [5]
-│       │       │   └── ReviewServiceTest.java  [7]
-│       │       ├── ApplicationStartupTest.java  [2]
-│       │       ├── ErrorMappingTest.java  [3]
+│       │       │   ├── CategoryServiceTest.java  [8]
+│       │       │   ├── OrderServiceTest.java  [8]
+│       │       │   ├── ProductServiceTest.java  [8]
+│       │       │   └── ReviewServiceTest.java  [8]
+│       │       ├── ApplicationStartupTest.java  [1]
+│       │       ├── ErrorMappingTest.java  [9]
 │       │       └── JavaRuntimeTest.java  [1]
 │       └── resources/
-│           └── application.yml  [2]
-├── .dockerignore  [9]
+│           └── application.yml  [1]
+├── .dockerignore  [13]
 ├── build.gradle  [1]
-├── docker-compose.yml  [2]
-├── Dockerfile  [9]
+├── docker-compose.yml  [11]
+├── Dockerfile  [13]
 ├── gradlew  [1]
 ├── gradlew.bat  [1]
 └── settings.gradle  [1]
@@ -180,8 +186,6 @@ Generate the wrapper once if `gradlew.bat` is missing.
 gradle wrapper --gradle-version 8.14.3
 ```
 
-
-
 ```bat
 gradlew.bat --version
 ```
@@ -224,145 +228,200 @@ gradlew.bat test --tests "*JavaRuntimeTest" --rerun-tasks
 
 **Expected** · 1 test and zero failures.
 
-## Step 2 Flyway
+### 02 · FakeCommerceApplication.java
+
+The root package is the starting point for component, entity and repository scanning.
 
 ```text
-Local JVM :8080
-  |--- 127.0.0.1:3316 --> MySQL :3306  fakecommerce
-  +--- 127.0.0.1:6385 --> Redis :6379  product summaries
-
-Test JVM ---- :3317 ----> isolated MySQL  course_it
++------------------------------+
+|   FakeCommerceApplication    |
++------------------------------+
+| + main(String[] args) : void |
++------------------------------+
+               |
+             starts
+               |
+               v
+  +--------------------------+
+  |    SpringApplication     |
+  +--------------------------+
+  | + run(...)               |
+  +--------------------------+
 ```
 
-**`docker-compose.yml`**
+**`src/main/java/com/example/FakeCommerce/FakeCommerceApplication.java`**
+
+```java
+package com.example.FakeCommerce;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class FakeCommerceApplication {
+
+	public static void main(String[] args) {
+		SpringApplication.run(FakeCommerceApplication.class, args);
+	}
+
+}
+```
+
+### Test database
+
+H2 runs inside the tests. Keep this configuration under `src/test`.
+
+**`src/test/resources/application.yml`**
 
 ```yaml
-name: fc-incremental
-services:
-  mysql:
-    image: mysql:8.4
-    ports:
-    - 127.0.0.1:3316:3306
-    environment:
-      MYSQL_DATABASE: fakecommerce
-      MYSQL_USER: lab
-      MYSQL_PASSWORD: labpass
-      MYSQL_ROOT_PASSWORD: localroot
-    volumes:
-    - shop:/var/lib/mysql
-    healthcheck:
-      test:
-      - CMD
-      - mysql
-      - -h127.0.0.1
-      - -ulab
-      - -plabpass
-      - fakecommerce
-      - -e
-      - SELECT 1
-      interval: 3s
-      timeout: 3s
-      retries: 45
-  mysql-test:
-    image: mysql:8.4
-    profiles:
-    - it
-    ports:
-    - 127.0.0.1:3317:3306
-    environment:
-      MYSQL_DATABASE: course_it
-      MYSQL_USER: tester
-      MYSQL_PASSWORD: testpass
-      MYSQL_ROOT_PASSWORD: localtest
-    tmpfs:
-    - /var/lib/mysql
-    healthcheck:
-      test:
-      - CMD
-      - mysql
-      - -h127.0.0.1
-      - -utester
-      - -ptestpass
-      - course_it
-      - -e
-      - SELECT 1
-      interval: 3s
-      timeout: 3s
-      retries: 45
-  redis:
-    image: redis:7.4-alpine
-    ports:
-    - 127.0.0.1:6385:6379
-    healthcheck:
-      test:
-      - CMD
-      - redis-cli
-      - ping
-      interval: 3s
-      timeout: 3s
-      retries: 20
-  app:
-    image: fakecommerce:local-v1
-    build: .
-    profiles:
-    - app
-    ports:
-    - 127.0.0.1:8080:8080
-    environment:
-      SERVER_ADDRESS: 0.0.0.0
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/fakecommerce?sslMode=DISABLED&allowPublicKeyRetrieval=true
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: '6379'
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-volumes:
-  shop: {}
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb
+    username: sa
+    password: ''
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: true
+  flyway:
+    enabled: false
 ```
 
-Only MySQL and Redis start now. The two profiles are for later. All credentials here are disposable local examples.
+### 03 · ApplicationStartupTest.java
+
+**Added test** · Load Spring with H2. MySQL verification comes in step 11.
+
+```text
+       +----------------------------+
+       |   ApplicationStartupTest   |
+       +----------------------------+
+                     |
+                  verifies
+                     v
+       +----------------------------+
+       |  FakeCommerceApplication   |
+       +----------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/ApplicationStartupTest.java`**
+
+```java
+package com.example.FakeCommerce;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.beans.factory.annotation.Autowired;
+import javax.sql.DataSource;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:startup")
+class ApplicationStartupTest {
+    @Autowired DataSource dataSource;
+
+    @Test
+    void opensTestDatabase() throws Exception {
+        try (var connection = dataSource.getConnection()) {
+            assertEquals("H2", connection.getMetaData().getDatabaseProductName());
+        }
+    }
+}
+```
 
 ```bat
-docker compose config --quiet
-docker compose up -d --wait mysql redis
-docker compose ps
-docker compose exec -T redis redis-cli PING
+gradlew.bat test --tests "*ApplicationStartupTest" --rerun-tasks
 ```
 
-Redis should return `PONG`. Use the following configuration in place of the exported application settings. Flyway applies migrations and Hibernate validates entity mappings.
+**Expected** · 1 test and zero failures.
 
-**`src/main/resources/application.yml`**
+- [ ] **Check** · Both tests pass. Leave Docker stopped through step 10.  
+Next → [2 Class relationships](#step-2-class-relationships)
 
-```yaml
-server:
-  address: 127.0.0.1
-  port: 8080
-spring:
-  application:
-    name: FakeCommerce
-  datasource:
-    url: jdbc:mysql://127.0.0.1:3316/fakecommerce?sslMode=DISABLED&allowPublicKeyRetrieval=true
-    username: lab
-    password: labpass
-  data:
-    redis:
-      host: 127.0.0.1
-      port: 6385
-      repositories:
-        enabled: false
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate
-  flyway:
-    enabled: true
-    locations: classpath:db/migration
-logging:
-  level:
-    org.hibernate.SQL: DEBUG
+## Step 2 Class relationships
+
+### Which class owns each relationship?
+
+```text
++----------------+     +-------------------+
+| Category       |     | Product           |
++----------------+     +-------------------+
+| id             |<----| category_id       |
+| name           |     | id, price         |
++----------------+     +-------------------+
+                                ^
+                                | product_id
++----------------+     +-------------------+
+| Order          |     | OrderProducts     |
++----------------+     +-------------------+
+| id             |<----| order_id          |
+| status         |     | product_id        |
++----------------+     | quantity          |
+                       +-------------------+
+
+Order.id <--- Review.order_id
+              Review.product_id ---> Product.id
 ```
+
+| Parent | Child | Relationship |
+|---|---|---|
+| Category | Product | One category can contain many products |
+| Order | OrderProducts | One order can have many lines |
+| Product | OrderProducts | One product can appear in many orders |
+| Order and Product | Review | Each review refers to one of each |
+
+The child stores the foreign key. In Java it holds a `@ManyToOne` reference. `BaseEntity` supplies the ID and audit fields to all five entities.
+
+### Build order and request flow
+
+```text
+Write these layers first       Runtime calls
+
+1  Entities                    Controller
+2  Repositories                    |
+3  DTOs                            v
+4  Adapters and cache          Service ---> Adapter / Cache
+5  Services                        |
+6  Controllers                     v
+                               Repository --> Database
+```
+
+The numbers show the order you write the code. At runtime the controller calls a service, which uses repositories and maps the result to a response.
+
+## Step 3 Use cases
+
+**Use case** · A customer orders two keyboards and one mouse, changes the order and reviews the keyboard.
+
+| Action | Objects involved | Expected result |
+|---|---|---|
+| Create Electronics | Category | One category ID |
+| Add keyboard and mouse | Product → Category | Two products share the category |
+| Read keyboard twice | ProductService → ProductRedisCache | Miss, then hit within 60 seconds |
+| Place order | Order → OrderProducts → Product | Two lines, three units |
+| Change quantity | OrderItemActionDto → OrderService | Recomputed total |
+| Submit review | Review → Order and Product | Both lookups find the review |
+| Order a missing product | OrderService → ProductRepository | 404 and no committed order |
+
+An order can contain many products and a product can appear in many orders. Use a join entity because each pair also carries a quantity.
+
+```text
++-----------+      +--------------------+      +-----------+
+| Order     |      | OrderProducts      |      | Product   |
++-----------+      +--------------------+      +-----------+
+| id = O    |<-----| order_id   = O     |      | id = K    |
+| PENDING   |      | product_id = K     |----->| price 120 |
++-----------+      | quantity   = 2     |      +-----------+
+                   +--------------------+
+                   second row: O, M, 1
+                   total: 2 * 120 + 1 * 40 = 280
+```
+
+**Why a separate class?** Quantity belongs to the order line. The same keyboard can have different quantities in different orders.
+
+## Step 4 Entities
+
+### Define the database schema
+
+Save V1–V4 now. Flyway will run them on MySQL in step 11. Until then, H2 creates temporary test tables from the entities.
 
 Create the parent tables first, then the order lines that reference them.
 
@@ -454,140 +513,7 @@ Index price for range queries.
 CREATE INDEX idx_product_price ON products (price);
 ```
 
-### 02 · FakeCommerceApplication.java
-
-The root package is the starting point for component, entity and repository scanning.
-
-```text
-+------------------------------+
-|   FakeCommerceApplication    |
-+------------------------------+
-| + main(String[] args) : void |
-+------------------------------+
-               |
-             starts
-               |
-               v
-  +--------------------------+
-  |    SpringApplication     |
-  +--------------------------+
-  | + run(...)               |
-  +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/FakeCommerceApplication.java`**
-
-```java
-package com.example.FakeCommerce;
-
-import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
-
-@SpringBootApplication
-public class FakeCommerceApplication {
-
-	public static void main(String[] args) {
-		SpringApplication.run(FakeCommerceApplication.class, args);
-	}
-
-}
-```
-
-Use the supplied H2 settings only under `src/test/resources`. This file never manages the main MySQL schema.
-
-**`src/test/resources/application.yml`**
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:h2:mem:testdb
-    username: sa
-    password: ''
-    driver-class-name: org.h2.Driver
-  jpa:
-    hibernate:
-      ddl-auto: create-drop
-    show-sql: true
-  flyway:
-    enabled: false
-```
-
-### 03 · ApplicationStartupTest.java
-
-**Added test** · Load Spring with H2. Verify real MySQL separately in the next commands.
-
-```text
-       +----------------------------+
-       |   ApplicationStartupTest   |
-       +----------------------------+
-                     |
-                  verifies
-                     v
-       +----------------------------+
-       |  FakeCommerceApplication   |
-       +----------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/ApplicationStartupTest.java`**
-
-```java
-package com.example.FakeCommerce;
-
-import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.beans.factory.annotation.Autowired;
-import javax.sql.DataSource;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:startup")
-class ApplicationStartupTest {
-    @Autowired DataSource dataSource;
-
-    @Test
-    void opensTestDatabase() throws Exception {
-        try (var connection = dataSource.getConnection()) {
-            assertEquals("H2", connection.getMetaData().getDatabaseProductName());
-        }
-    }
-}
-```
-
-```bat
-gradlew.bat test --tests "*ApplicationStartupTest" --rerun-tasks
-```
-
-**Expected** · 1 test and zero failures.
-
-
-
-
-
-### Run the API
-
-**CMD 1**
-
-```bat
-gradlew.bat bootRun
-```
-
-**CMD 2**
-
-```bat
-set "API=http://127.0.0.1:8080/api/v1"
-curl.exe -fsS http://127.0.0.1:8080/actuator/health
-```
-
-
-
-```bat
-docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"
-```
-
-
-
-- [ ] **Step 2 passed** · Health is UP. Versions 1–4 show success = 1.
-
-## Step 3 Shared classes
+### Map the shared fields and entities
 
 ### 04 · JpaAuditingConfig.java
 
@@ -695,327 +621,7 @@ public class BaseEntity {
 }
 ```
 
-### 06 · ApiResponse.java
-
-Wrap category, product and order responses. Successful reviews use their own response shape.
-
-```text
-                 +----------------------------------+
-                 |           ApiResponse            |
-                 +----------------------------------+
-                 | - boolean success                |
-                 | - String message                 |
-                 | - String error                   |
-                 | - T data                         |
-                 +----------------------------------+
-                 | + success(...) : ApiResponse<T>  |
-                 | + error(...) : ApiResponse<T>    |
-                 | + isSuccess() : boolean          |
-                 | + getMessage() : String          |
-                 | + getError() : String            |
-                 +----------------------------------+
-                                   |
-              +--------------------+----------------+
-              |                                     |
-      example data type                    error response from
-              |                                     |
-              v                                     v
-+--------------------------+      +----------------------------------+
-|   GetOrderResponseDto    |      |      GlobalExceptionHandler      |
-+--------------------------+      +----------------------------------+
-| - Long id                |      | + handleBadRequestException(...) |
-| - OrderStatus status     |      +----------------------------------+
-+--------------------------+
-| + getId() : Long         |
-+--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/utils/ApiResponse.java`**
-
-```java
-package com.example.FakeCommerce.utils;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class ApiResponse<T> {
-
-    private boolean success;
-    private String message;
-    private String error;
-    private T data;
-
-    public static <T> ApiResponse<T> success(T data, String message) {
-        return ApiResponse.<T>builder()
-            .success(true)
-            .message(message)
-            .data(data)
-            .build();
-    }
-
-    public static <T> ApiResponse<T> error(String error, String message) {
-        return ApiResponse.<T>builder()
-            .success(false)
-            .error(error)
-            .message(message)
-            .build();
-    }
-    
-}
-```
-
-### 07 · BadRequestException.java
-
-Define the exception used by the handler for 400 for bad input.
-
-```text
-              +----------------------------------------+
-              |          BadRequestException           |
-              +----------------------------------------+
-              | + BadRequestException(String message)  |
-              +----------------------------------------+
-                                   |
-              +--------------------+----------------+
-              |                                     |
-           extends                             handled by
-              |                                     |
-              v                                     v
-+--------------------------+      +----------------------------------+
-|     RuntimeException     |      |      GlobalExceptionHandler      |
-+--------------------------+      +----------------------------------+
-| + getMessage() : String  |      | + handleBadRequestException(...) |
-+--------------------------+      +----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/exceptions/BadRequestException.java`**
-
-```java
-package com.example.FakeCommerce.exceptions;
-
-public class BadRequestException extends RuntimeException {
-    public BadRequestException(String message) {
-        super(message);
-    }
-}
-```
-
-### 08 · ResourceNotFoundException.java
-
-Define the exception used by the handler for 404 for a missing ID.
-
-```text
-           +----------------------------------------------+
-           |          ResourceNotFoundException           |
-           +----------------------------------------------+
-           | + ResourceNotFoundException(String message)  |
-           +----------------------------------------------+
-                                   |
-              +--------------------+----------------+
-              |                                     |
-           extends                             handled by
-              |                                     |
-              v                                     v
-+--------------------------+      +----------------------------------+
-|     RuntimeException     |      |      GlobalExceptionHandler      |
-+--------------------------+      +----------------------------------+
-| + getMessage() : String  |      | + handleBadRequestException(...) |
-+--------------------------+      +----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/exceptions/ResourceNotFoundException.java`**
-
-```java
-package com.example.FakeCommerce.exceptions;
-
-public class ResourceNotFoundException extends RuntimeException {
-    public ResourceNotFoundException(String message) {
-        super(message);
-    }
-}
-```
-
-### 09 · ResourceDeletionException.java
-
-Define the exception used by the handler for 409 for a deletion conflict.
-
-```text
-           +----------------------------------------------+
-           |          ResourceDeletionException           |
-           +----------------------------------------------+
-           | + ResourceDeletionException(String message)  |
-           +----------------------------------------------+
-                                   |
-              +--------------------+----------------+
-              |                                     |
-           extends                             handled by
-              |                                     |
-              v                                     v
-+--------------------------+      +----------------------------------+
-|     RuntimeException     |      |      GlobalExceptionHandler      |
-+--------------------------+      +----------------------------------+
-| + getMessage() : String  |      | + handleBadRequestException(...) |
-+--------------------------+      +----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/exceptions/ResourceDeletionException.java`**
-
-```java
-package com.example.FakeCommerce.exceptions;
-
-public class ResourceDeletionException extends RuntimeException {
-    public ResourceDeletionException(String message) {
-        super(message);
-    }
-}
-```
-
-### 10 · GlobalExceptionHandler.java
-
-Convert exceptions into HTTP responses in one place. A nonnumeric ID and an absent numeric ID follow different branches.
-
-```text
-   +----------------------------------------------------------------------+
-   |                        GlobalExceptionHandler                        |
-   +----------------------------------------------------------------------+
-   | + handleResourceNotFoundException(...) : ResponseEntity<...>         |
-   | + handleResourceDeletionException(...) : ResponseEntity<...>         |
-   | + handleBadRequestException(...) : ResponseEntity<ApiResponse<Void>> |
-   | + handleMethodArgumentTypeMismatch(...) : ResponseEntity<...>        |
-   | + handleAllGeneralExceptions(...) : ResponseEntity<...>              |
-   +----------------------------------------------------------------------+
-                                       |
-                  +--------------------+--------------------+
-                  |                                         |
-            handles e.g.                             wraps errors in
-                  |                                         |
-                  v                                         v
-+----------------------------------+      +----------------------------------+
-|    ResourceNotFoundException     |      |           ApiResponse            |
-+----------------------------------+      +----------------------------------+
-| + ResourceNotFoundException(...) |      | - boolean success                |
-+----------------------------------+      | - String message                 |
-                                          +----------------------------------+
-                                          | + success(...) : ApiResponse<T>  |
-                                          +----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/exceptions/GlobalExceptionHandler.java`**
-
-```java
-package com.example.FakeCommerce.exceptions;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-
-import com.example.FakeCommerce.utils.ApiResponse;
-
-@RestControllerAdvice
-public class GlobalExceptionHandler {
-
-    @ExceptionHandler(ResourceNotFoundException.class)
-    public ResponseEntity<ApiResponse<Void>> handleResourceNotFoundException(ResourceNotFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ApiResponse.error(ex.getMessage(), "Resource not found"));
-    }
-
-    @ExceptionHandler(ResourceDeletionException.class)
-    public ResponseEntity<ApiResponse<Void>> handleResourceDeletionException(ResourceDeletionException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ApiResponse.error(ex.getMessage(), "Delete operation failed"));
-    }
-
-    @ExceptionHandler(BadRequestException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBadRequestException(BadRequestException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.error(ex.getMessage(), "Bad request"));
-    }
-
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ApiResponse<Void>> handleMethodArgumentTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        String message = "Invalid value '" + ex.getValue() + "' for parameter '" + ex.getName()
-                + "'. Expected type: " + ex.getRequiredType().getSimpleName();
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.error(message, "Invalid request parameter"));
-    }
-
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleAllGeneralExceptions(Exception ex) {
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.error("Something went wrong", "Internal server error"));
-    }
-
-}
-```
-
-
-
-### 11 · ErrorMappingTest.java
-
-**Added test** · Call the handler directly. Verify both the HTTP code and error body.
-
-```text
-       +----------------------------+
-       |      ErrorMappingTest      |
-       +----------------------------+
-                     |
-                  verifies
-                     v
-       +----------------------------+
-       |   GlobalExceptionHandler   |
-       +----------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/ErrorMappingTest.java`**
-
-```java
-package com.example.FakeCommerce;
-
-import org.junit.jupiter.api.Test;
-import com.example.FakeCommerce.exceptions.GlobalExceptionHandler;
-import com.example.FakeCommerce.exceptions.ResourceNotFoundException;
-import static org.junit.jupiter.api.Assertions.*;
-
-class ErrorMappingTest {
-    @Test
-    void missingResourceReturns404() {
-        var handler = new GlobalExceptionHandler();
-        var result = handler.handleResourceNotFoundException(
-                new ResourceNotFoundException("Missing category"));
-        assertEquals(404, result.getStatusCode().value());
-        var body = result.getBody();
-        assertNotNull(body);
-        assertFalse(body.isSuccess());
-        assertEquals("Missing category", body.getError());
-    }
-}
-```
-
-```bat
-gradlew.bat test --tests "*ErrorMappingTest" --rerun-tasks
-```
-
-**Expected** · 1 test and zero failures.
-
-## Step 4 Categories
-
-```text
-POST /categories  {"name":"Electronics"}
-          |
- CategoryController --> CategoryService
-                              |
-                     CategoryRepository --> categories
-```
-
-### 12 · Category.java
+### 06 · Category.java
 
 Start with the parent. Deletion sets deleted_at and normal reads skip that row.
 
@@ -1078,6 +684,420 @@ public class Category extends BaseEntity {
 }
 ```
 
+### 07 · Product.java
+
+Many products can share one category. Product owns the join column. Category needs no collection for this direction.
+
+**Fix** · Exclude the lazy category from direct JSON serialization. The details DTO exposes its name.
+
+```text
+          +------------------------------------------+
+          |                 Product                  |
+          +------------------------------------------+
+          | - String title                           |
+          | - String description                     |
+          | - BigDecimal price                       |
+          | - Category category                      |
+          | - String image                           |
+          | - BigDecimal rating                      |
+          +------------------------------------------+
+          | + getTitle() : String                    |
+          | + getCategory() : Category               |
+          | + setCategory(Category category) : void  |
+          +------------------------------------------+
+                                |
+               +----------------+-----------------+
+               |                                  |
+            extends                         belongs to 1
+               |                                  |
+               v                                  v
++----------------------------+      +--------------------------+
+|         BaseEntity         |      |         Category         |
++----------------------------+      +--------------------------+
+| - Long id                  |      | - String name            |
+| - LocalDateTime createdAt  |      +--------------------------+
++----------------------------+      | + getName() : String     |
+| + getId() : Long           |      +--------------------------+
++----------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/schema/Product.java`**
+
+```java
+package com.example.FakeCommerce.schema;
+
+import java.math.BigDecimal;
+
+import org.hibernate.annotations.SQLDelete;
+import org.hibernate.annotations.SQLRestriction;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+@Entity
+// @Table(name = "products", indexes = {
+//     @Index(name = "idx_product_price", columnList = "price"),
+//     @Index(name = "idx_product_price_rating", columnList = "price, rating")
+// })
+@Table(name = "products")
+@SQLDelete(sql = "UPDATE products SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
+@SQLRestriction("deleted_at IS NULL")
+public class Product extends BaseEntity {
+
+    @Column(nullable = false)
+    private String title;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    @Column(nullable = false)
+    private BigDecimal price;
+
+    @ManyToOne(fetch = FetchType.LAZY) // ManyToOne can be read as Many Products can have One Category
+    @JoinColumn(name = "category_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Category category;
+
+    private String image;
+    
+    @Column(nullable = false)
+    private BigDecimal rating;
+}
+```
+
+### 08 · OrderStatus.java
+
+The first constant is PENDING. Existing rows depend on the ordinal positions.
+
+```text
+ +----------------------------+
+ |        OrderStatus         |
+ +----------------------------+
+ | PENDING                    |
+ | SHIPPED                    |
+ | DELIVERED                  |
+ | CANCELLED                  |
+ +----------------------------+
+ | + values() : OrderStatus[] |
+ +----------------------------+
+               |
+            used by
+               |
+               v
++------------------------------+
+|            Order             |
++------------------------------+
+| - OrderStatus status         |
++------------------------------+
+| + getStatus() : OrderStatus  |
++------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/schema/OrderStatus.java`**
+
+```java
+package com.example.FakeCommerce.schema;
+
+public enum OrderStatus {
+    PENDING,
+    SHIPPED,
+    DELIVERED,
+    CANCELLED
+}
+```
+
+### 09 · Order.java
+
+Save the header before assembling the lines.
+
+**Fix** · Map the ordinal explicitly to the SMALLINT in V1. Keep the enum order stable.
+
+```text
+                 +------------------------------+
+                 |            Order             |
+                 +------------------------------+
+                 | - OrderStatus status         |
+                 +------------------------------+
+                 | + getStatus() : OrderStatus  |
+                 +------------------------------+
+                                 |
+               +-----------------+-----------------+
+               |                                   |
+            extends                           status 0..1
+               |                                   |
+               v                                   v
++----------------------------+      +----------------------------+
+|         BaseEntity         |      |        OrderStatus         |
++----------------------------+      +----------------------------+
+| - Long id                  |      | PENDING                    |
+| - LocalDateTime createdAt  |      | SHIPPED                    |
++----------------------------+      +----------------------------+
+| + getId() : Long           |      | + values() : OrderStatus[] |
++----------------------------+      +----------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/schema/Order.java`**
+
+```java
+package com.example.FakeCommerce.schema;
+
+import java.util.List;
+
+import org.hibernate.annotations.SQLDelete;
+import org.hibernate.annotations.SQLRestriction;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.Builder;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Entity
+@Builder
+@Table(name = "orders")
+@SQLDelete(sql = "UPDATE orders SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
+@SQLRestriction("deleted_at IS NULL")
+public class Order extends BaseEntity {
+
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.ORDINAL)
+    @org.hibernate.annotations.JdbcTypeCode(java.sql.Types.SMALLINT)
+    private OrderStatus status;
+
+}
+```
+
+### 10 · OrderProducts.java
+
+Each row points to exactly one order and one product. The two ManyToOne mappings own both foreign keys.
+
+```text
+             +--------------------------------------+
+             |            OrderProducts             |
+             +--------------------------------------+
+             | - Order order                        |
+             | - Product product                    |
+             | - Integer quantity                   |
+             +--------------------------------------+
+             | + getOrder() : Order                 |
+             | + getProduct() : Product             |
+             | + getQuantity() : Integer            |
+             | + setOrder(Order order) : void       |
+             | + setProduct(Product product) : void |
+             +--------------------------------------+
+                                 |
+                +----------------+------------------+
+                |                                   |
+          belongs to 1                        references 1
+                |                                   |
+                v                                   v
++------------------------------+      +--------------------------+
+|            Order             |      |         Product          |
++------------------------------+      +--------------------------+
+| - OrderStatus status         |      | - String title           |
++------------------------------+      | - BigDecimal price       |
+| + getStatus() : OrderStatus  |      +--------------------------+
++------------------------------+      | + getTitle() : String    |
+                                      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/schema/OrderProducts.java`**
+
+```java
+package com.example.FakeCommerce.schema;
+
+import org.hibernate.annotations.SQLDelete;
+import org.hibernate.annotations.SQLRestriction;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.Builder;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Entity
+@Builder
+@Table(name = "order_products")
+@SQLDelete(sql = "UPDATE order_products SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
+@SQLRestriction("deleted_at IS NULL")
+public class OrderProducts extends BaseEntity {
+
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", nullable = false)
+    private Order order;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+
+    @Column(nullable = false)
+    private Integer quantity;
+    
+}
+```
+
+### 11 · Review.java
+
+Two foreign keys enforce that both parents exist. They do not prove the product belongs to the order.
+
+**Fix** · Map comment to TEXT as declared in V3.
+
+```text
+                   +--------------------------+
+                   |          Review          |
+                   +--------------------------+
+                   | - String comment         |
+                   | - Order order            |
+                   | - Product product        |
+                   | - BigDecimal rating      |
+                   +--------------------------+
+                   | + getOrder() : Order     |
+                   | + getProduct() : Product |
+                   +--------------------------+
+                                 |
+              +------------------+----------------+
+              |                                   |
+          reviews 1                          refers to 1
+              |                                   |
+              v                                   v
++--------------------------+      +------------------------------+
+|         Product          |      |            Order             |
++--------------------------+      +------------------------------+
+| - String title           |      | - OrderStatus status         |
+| - BigDecimal price       |      +------------------------------+
++--------------------------+      | + getStatus() : OrderStatus  |
+| + getTitle() : String    |      +------------------------------+
++--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/schema/Review.java`**
+
+```java
+package com.example.FakeCommerce.schema;
+
+import java.math.BigDecimal;
+
+
+import org.hibernate.annotations.SQLDelete;
+import org.hibernate.annotations.SQLRestriction;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+@Entity
+@Table(name = "reviews")
+@SQLDelete(sql = "UPDATE reviews SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
+@SQLRestriction("deleted_at IS NULL")
+public class Review extends BaseEntity {
+
+    @Column(columnDefinition = "TEXT")
+    private String comment;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", nullable = false)
+    private Order order;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+    @Column(nullable = false)
+    private BigDecimal rating;
+
+}
+```
+
+```bat
+gradlew.bat test --tests "*ApplicationStartupTest" --rerun-tasks
+```
+
+- [ ] **Check** · The JPA context starts with all five entities on H2. This does not yet verify the MySQL schema.  
+Next → [5 Repositories](#step-5-repositories)
+
+## Step 5 Repositories
+
+Each repository is followed by its persistence test. Keep the course spellings `OrderRespository` and `OrderproductsRepository`.
+
+### 12 · TestJpaConfig.java
+
+Each repository test imports this configuration for audit timestamps.
+
+**Fix** · Use @TestConfiguration to prevent a second auditing configuration in the full test context.
+
+```text
++--------------------------+
+|      TestJpaConfig       |
++--------------------------+
+| @EnableJpaAuditing       |
++--------------------------+
+             |
+      enables auditing
+             |
+             v
++--------------------------+
+|  AuditingEntityListener  |
++--------------------------+
+| + touchForCreate(...)    |
++--------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/config/TestJpaConfig.java`**
+
+```java
+package com.example.FakeCommerce.config;
+
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
+
+@TestConfiguration 
+@EnableJpaAuditing
+public class TestJpaConfig {
+    
+}
+```
+
 ### 13 · CategoryRepository.java
 
 JpaRepository supplies save, findAll and findById.
@@ -1120,47 +1140,7 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 }
 ```
 
-### Configure repository tests once
-
-### 14 · TestJpaConfig.java
-
-Each repository test imports this configuration for audit timestamps.
-
-**Fix** · Use @TestConfiguration to prevent a second auditing configuration in the full test context.
-
-```text
-+--------------------------+
-|      TestJpaConfig       |
-+--------------------------+
-| @EnableJpaAuditing       |
-+--------------------------+
-             |
-      enables auditing
-             |
-             v
-+--------------------------+
-|  AuditingEntityListener  |
-+--------------------------+
-| + touchForCreate(...)    |
-+--------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/config/TestJpaConfig.java`**
-
-```java
-package com.example.FakeCommerce.config;
-
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
-
-@TestConfiguration 
-@EnableJpaAuditing
-public class TestJpaConfig {
-    
-}
-```
-
-### 15 · CategoryRepositoryTest.java
+### 14 · CategoryRepositoryTest.java
 
 Persist a fixture and check how the Category mapping behaves after a database operation.
 
@@ -1288,618 +1268,7 @@ gradlew.bat test --tests "*CategoryRepositoryTest" --rerun-tasks
 
 **Expected** · 5 tests and zero failures.
 
-
-
-### 16 · CreateCategoryRequestDto.java
-
-The client supplies only the name.
-
-```text
-    +--------------------------+
-    | CreateCategoryRequestDto |
-    +--------------------------+
-    | - String name            |
-    +--------------------------+
-    | + getName() : String     |
-    +--------------------------+
-                 |
-              input to
-                 |
-                 v
-+----------------------------------+
-|         CategoryService          |
-+----------------------------------+
-| + createCategory(...) : Category |
-+----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/CreateCategoryRequestDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class CreateCategoryRequestDto {
-    
-    private String name;
-}
-```
-
-### 17 · CategoryService.java
-
-Build the entity, save it and return the generated ID.
-
-```text
-+------------------------------------------+
-|             CategoryService              |
-+------------------------------------------+
-| - CategoryRepository categoryRepository  |
-+------------------------------------------+
-| + createCategory(...) : Category         |
-| + getAllCategories() : List<Category>    |
-| + getCategoryById(Long id) : Category    |
-| + deleteCategory(Long id) : void         |
-+------------------------------------------+
-                     |
-                    uses
-                     |
-                     v
-      +------------------------------+
-      |      CategoryRepository      |
-      +------------------------------+
-      | + findAll() : List<Category> |
-      +------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/services/CategoryService.java`**
-
-```java
-package com.example.FakeCommerce.services;
-
-import java.util.List;
-
-import org.springframework.stereotype.Service;
-
-import com.example.FakeCommerce.dtos.CreateCategoryRequestDto;
-import com.example.FakeCommerce.exceptions.ResourceNotFoundException;
-import com.example.FakeCommerce.repositories.CategoryRepository;
-import com.example.FakeCommerce.schema.Category;
-
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
-@Slf4j
-@Service
-@RequiredArgsConstructor
-public class CategoryService {
-
-    private final CategoryRepository categoryRepository;
-
-    public Category createCategory(CreateCategoryRequestDto requestDto) {
-        Category newCategory = Category.builder()
-            .name(requestDto.getName())
-            .build();
-
-        return categoryRepository.save(newCategory);
-    }
-
-    public List<Category> getAllCategories() {
-        log.warn("getAllCategories method called");
-        return categoryRepository.findAll();
-    }
-
-    public Category getCategoryById(Long id) {
-        log.info("getCategoryById method called with id {}", id);
-        return categoryRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Category with id " + id + " not found"));
-    }
-
-    public void deleteCategory(Long id) {
-        Category category = categoryRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Category with id " + id + " not found"));
-        categoryRepository.delete(category);
-        log.info("Category with id {} deleted successfully", id);
-    }
-    
-}
-```
-
-### 18 · CategoryServiceTest.java
-
-Verify category creation, lookup and deletion.
-
-```text
-         +------------------------------------------------------+
-         |                 CategoryServiceTest                  |
-         +------------------------------------------------------+
-         | - CategoryRepository categoryRepository              |
-         | - CategoryService categoryService                    |
-         +------------------------------------------------------+
-         | ~ createCategory_savesAndReturnsCategory() : void    |
-         | ~ getCategoryById_whenFound_returnsCategory() : void |
-         +------------------------------------------------------+
-                                     |
-                  +------------------+--------------------+
-                  |                                       |
-                tests                                   mocks
-                  |                                       |
-                  v                                       v
-+----------------------------------+      +------------------------------+
-|         CategoryService          |      |      CategoryRepository      |
-+----------------------------------+      +------------------------------+
-| + createCategory(...) : Category |      | + findAll() : List<Category> |
-+----------------------------------+      +------------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/services/CategoryServiceTest.java`**
-
-```java
-package com.example.FakeCommerce.services;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
-import java.util.Collections;
-import java.util.List;
-import java.util.Optional;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import com.example.FakeCommerce.dtos.CreateCategoryRequestDto;
-import com.example.FakeCommerce.exceptions.ResourceNotFoundException;
-import com.example.FakeCommerce.repositories.CategoryRepository;
-import com.example.FakeCommerce.schema.Category;
-
-@ExtendWith(MockitoExtension.class)
-public class CategoryServiceTest {
-    
-    @Mock
-    private CategoryRepository categoryRepository;
-
-    @InjectMocks
-    private CategoryService categoryService;
-
-
-    @Test
-    void createCategory_savesAndReturnsCategory() {
-        // arrange.
-        CreateCategoryRequestDto dto = CreateCategoryRequestDto.builder().name("Test Category").build();
-        Category testCategory = Category.builder().name("Test Category").build();
-        testCategory.setId(1L);
-        when(categoryRepository.save(any(Category.class))).thenReturn(testCategory);
-
-        // act.
-        Category result = categoryService.createCategory(dto);
-
-        // assert.
-        assertEquals("Test Category", result.getName());
-        assertEquals(1L, result.getId());
-    }
-
-    @Test
-    void getCategoryById_whenFound_returnsCategory() {
-        // arrange.
-        Category testCategory = Category.builder().name("Test Category").build();
-        testCategory.setId(1L);
-        when(categoryRepository.findById(1L)).thenReturn(Optional.of(testCategory));
-
-        // act.
-        Category result = categoryService.getCategoryById(1L);
-
-        // assert.
-        assertEquals("Test Category", result.getName());
-        assertEquals(1L, result.getId());
-    }
-
-    @Test
-    void getCategoryById_whenNotFound_throwsResourceNotFoundException() {
-        // arrange.
-        when(categoryRepository.findById(2L)).thenReturn(Optional.empty());
-
-        // act and assert.
-        assertThrows(ResourceNotFoundException.class, () -> categoryService.getCategoryById(2L));
-    }
-
-    @Test
-    void getAllCategories_returnsList() {
-        // arrange.
-        Category cat1 = Category.builder().name("Electronics").build();
-        cat1.setId(1L);
-        Category cat2 = Category.builder().name("Clothing").build();
-        cat2.setId(2L);
-        when(categoryRepository.findAll()).thenReturn(List.of(cat1, cat2));
-
-        // act.
-        List<Category> result = categoryService.getAllCategories();
-
-        // assert.
-        assertEquals(2, result.size());
-        assertEquals("Electronics", result.get(0).getName());
-        assertEquals("Clothing", result.get(1).getName());
-    }
-
-    @Test
-    void getAllCategories_whenEmpty_returnsEmptyList() {
-        // arrange.
-        when(categoryRepository.findAll()).thenReturn(Collections.emptyList());
-
-        // act.
-        List<Category> result = categoryService.getAllCategories();
-
-        // assert.
-        assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void deleteCategory_whenFound_deletesSuccessfully() {
-        // arrange.
-        Category testCategory = Category.builder().name("Test Category").build();
-        testCategory.setId(1L);
-        when(categoryRepository.findById(1L)).thenReturn(Optional.of(testCategory));
-
-        // act.
-        categoryService.deleteCategory(1L);
-
-        // assert.
-        verify(categoryRepository).delete(testCategory);
-    }
-
-    @Test
-    void deleteCategory_whenNotFound_throwsResourceNotFoundException() {
-        // arrange.
-        when(categoryRepository.findById(99L)).thenReturn(Optional.empty());
-
-        // act and assert.
-        assertThrows(ResourceNotFoundException.class, () -> categoryService.deleteCategory(99L));
-    }
-}
-```
-
-```bat
-gradlew.bat test --tests "*CategoryServiceTest" --rerun-tasks
-```
-
-**Expected** · 7 tests and zero failures.
-
-
-
-### 19 · CategoryController.java
-
-Expose the POST and GET routes under /api/v1/categories.
-
-```text
-    +--------------------------------------------------------------------+
-    |                         CategoryController                         |
-    +--------------------------------------------------------------------+
-    | - CategoryService categoryService                                  |
-    +--------------------------------------------------------------------+
-    | + createCategory(...) : ResponseEntity<ApiResponse<Category>>      |
-    | + getAllCategories() : ResponseEntity<ApiResponse<List<Category>>> |
-    | + getCategoryById(...) : ResponseEntity<ApiResponse<Category>>     |
-    | + deleteCategory(...) : ResponseEntity<ApiResponse<Void>>          |
-    +--------------------------------------------------------------------+
-                                       |
-                  +--------------------+--------------------+
-                  |                                         |
-            delegates to                                wraps in
-                  |                                         |
-                  v                                         v
-+----------------------------------+      +----------------------------------+
-|         CategoryService          |      |           ApiResponse            |
-+----------------------------------+      +----------------------------------+
-| + createCategory(...) : Category |      | - boolean success                |
-+----------------------------------+      | - String message                 |
-                                          +----------------------------------+
-                                          | + success(...) : ApiResponse<T>  |
-                                          +----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/controllers/CategoryController.java`**
-
-```java
-package com.example.FakeCommerce.controllers;
-
-
-import java.util.List;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import com.example.FakeCommerce.dtos.CreateCategoryRequestDto;
-import com.example.FakeCommerce.schema.Category;
-import com.example.FakeCommerce.services.CategoryService;
-import com.example.FakeCommerce.utils.ApiResponse;
-
-import lombok.RequiredArgsConstructor;
-
-@RestController
-@RequestMapping("/api/v1/categories")
-@RequiredArgsConstructor
-public class CategoryController {
-
-    private final CategoryService categoryService;
-
-    @PostMapping
-    public ResponseEntity<ApiResponse<Category>> createCategory(@RequestBody CreateCategoryRequestDto requestDto) {
-        Category category = categoryService.createCategory(requestDto);
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(ApiResponse.success(category, "Category created successfully"));
-    }
-
-    @GetMapping
-    public ResponseEntity<ApiResponse<List<Category>>> getAllCategories() {
-        List<Category> categories = categoryService.getAllCategories();
-        return ResponseEntity
-                .ok(ApiResponse.success(categories, "Categories fetched successfully"));
-    }
-
-    @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<Category>> getCategoryById(@PathVariable Long id) {
-        Category category = categoryService.getCategoryById(id);
-        return ResponseEntity
-                .ok(ApiResponse.success(category, "Category fetched successfully"));
-    }
-
-    @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteCategory(@PathVariable Long id) {
-        categoryService.deleteCategory(id);
-        return ResponseEntity
-                .ok(ApiResponse.success(null, "Category deleted successfully"));
-    }
-
-
-
-}
-```
-
-### 20 · CategoryControllerTest.java
-
-Drive the controller through MockMvc without starting MySQL.
-
-```text
-               +--------------------------------------+
-               |        CategoryControllerTest        |
-               +--------------------------------------+
-               | - MockMvc mockMvc                    |
-               | - CategoryService categoryService    |
-               +--------------------------------------+
-               | ~ createCategory_returns201() : void |
-               +--------------------------------------+
-                                   |
-              +--------------------+----------------+
-              |                                     |
-       dispatches via                             mocks
-              |                                     |
-              v                                     v
-+--------------------------+      +----------------------------------+
-|         MockMvc          |      |         CategoryService          |
-+--------------------------+      +----------------------------------+
-| + perform(request)       |      | + createCategory(...) : Category |
-+--------------------------+      +----------------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/controllers/CategoryControllerTest.java`**
-
-```java
-package com.example.FakeCommerce.controllers;
-
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
-
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
-
-import com.example.FakeCommerce.schema.Category;
-import com.example.FakeCommerce.services.CategoryService;
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
-
-@WebMvcTest(CategoryController.class)
-public class CategoryControllerTest {
-
-    @Autowired
-    private MockMvc mockMvc;
-
-    @MockitoBean
-    private CategoryService categoryService;
-
-    @Test
-    void createCategory_returns201() throws Exception {
-        // arrange.
-        Category testCategory = Category.builder().name("Test Category").build();
-        testCategory.setId(1L);
-        when(categoryService.createCategory(any())).thenReturn(testCategory);
-
-        // act & assert.
-        mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/categories")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("{\"name\": \"Test Category\"}"))
-        .andExpect(MockMvcResultMatchers.status().isCreated())
-        .andExpect(MockMvcResultMatchers.jsonPath("$.data.name").value("Test Category"));
-
-    }
-    // TODO: Add tests for get all categories, get category by id, delete category.
-}
-```
-
-```bat
-gradlew.bat test --tests "*CategoryControllerTest" --rerun-tasks
-```
-
-**Expected** · 1 test and zero failures.
-
-
-
-
-
-### Run the API
-
-**CMD 1**
-
-```bat
-gradlew.bat bootRun
-```
-
-**CMD 2**
-
-```bat
-set "API=http://127.0.0.1:8080/api/v1"
-```
-
-Enter the number from `data.id` at each prompt. Keep CMD 2 open.
-
-```bat
-curl.exe -i "%API%/categories" -H "Content-Type: application/json" -d "{\"name\":\"Electronics\"}"
-```
-
-
-
-```bat
-set /p "CAT=Enter category ID: "
-curl.exe -i "%API%/categories/%CAT%"
-curl.exe -i "%API%/categories/abc"
-curl.exe -i "%API%/categories/9223372036854775807"
-```
-
-
-
-- [ ] **Step 4 passed** · 201 → 200 → 400 → 404.
-
-## Step 5 Products
-
-```text
-Category.id <------ Product.category_id
-                         |
-GET /products/{id} ---- Redis key product:summary:{id}
-                         | miss
-                         v
-                       MySQL --> DTO --> cache for 60 seconds
-```
-
-### 21 · Product.java
-
-Many products can share one category. Product owns the join column. Category needs no collection for this direction.
-
-**Fix** · Exclude the lazy category from direct JSON serialization. The details DTO exposes its name.
-
-```text
-          +------------------------------------------+
-          |                 Product                  |
-          +------------------------------------------+
-          | - String title                           |
-          | - String description                     |
-          | - BigDecimal price                       |
-          | - Category category                      |
-          | - String image                           |
-          | - BigDecimal rating                      |
-          +------------------------------------------+
-          | + getTitle() : String                    |
-          | + getCategory() : Category               |
-          | + setCategory(Category category) : void  |
-          +------------------------------------------+
-                                |
-               +----------------+-----------------+
-               |                                  |
-            extends                         belongs to 1
-               |                                  |
-               v                                  v
-+----------------------------+      +--------------------------+
-|         BaseEntity         |      |         Category         |
-+----------------------------+      +--------------------------+
-| - Long id                  |      | - String name            |
-| - LocalDateTime createdAt  |      +--------------------------+
-+----------------------------+      | + getName() : String     |
-| + getId() : Long           |      +--------------------------+
-+----------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/schema/Product.java`**
-
-```java
-package com.example.FakeCommerce.schema;
-
-import java.math.BigDecimal;
-
-import org.hibernate.annotations.SQLDelete;
-import org.hibernate.annotations.SQLRestriction;
-
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-@Entity
-// @Table(name = "products", indexes = {
-//     @Index(name = "idx_product_price", columnList = "price"),
-//     @Index(name = "idx_product_price_rating", columnList = "price, rating")
-// })
-@Table(name = "products")
-@SQLDelete(sql = "UPDATE products SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
-@SQLRestriction("deleted_at IS NULL")
-public class Product extends BaseEntity {
-
-    @Column(nullable = false)
-    private String title;
-
-    @Column(columnDefinition = "TEXT")
-    private String description;
-
-    @Column(nullable = false)
-    private BigDecimal price;
-
-    @ManyToOne(fetch = FetchType.LAZY) // ManyToOne can be read as Many Products can have One Category
-    @JoinColumn(name = "category_id", nullable = false)
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    private Category category;
-
-    private String image;
-    
-    @Column(nullable = false)
-    private BigDecimal rating;
-}
-```
-
-### 22 · ProductRepository.java
+### 15 · ProductRepository.java
 
 Use the category name for search. The details query fetches the category in the same SQL statement.
 
@@ -1957,7 +1326,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 }
 ```
 
-### 23 · ProductRepositoryTest.java
+### 16 · ProductRepositoryTest.java
 
 Persist a fixture and check how the Product mapping behaves after a database operation.
 
@@ -2067,7 +1436,703 @@ gradlew.bat test --tests "*ProductRepositoryTest" --rerun-tasks
 
 **Expected** · 1 test and zero failures.
 
+### 17 · OrderRespository.java
 
+Keep the course spelling. This repository loads order headers.
+
+```text
+              +----------------------------------------+
+              |            OrderRespository            |
+              +----------------------------------------+
+              | + findById(Long id) : Optional<Order>  |
+              | + findAll() : List<Order>              |
+              +----------------------------------------+
+                                   |
+                +------------------+------------------+
+                |                                     |
+             extends                               manages
+                |                                     |
+                v                                     v
++------------------------------+      +------------------------------+
+|        JpaRepository         |      |            Order             |
++------------------------------+      +------------------------------+
+| + findById(id) : Optional<T> |      | - OrderStatus status         |
++------------------------------+      +------------------------------+
+                                      | + getStatus() : OrderStatus  |
+                                      +------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/repositories/OrderRespository.java`**
+
+```java
+package com.example.FakeCommerce.repositories;
+
+
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import com.example.FakeCommerce.schema.Order;
+
+public interface OrderRespository extends JpaRepository<Order, Long> {
+
+    
+}
+```
+
+### 18 · OrderRepositoryTest.java
+
+Persist a fixture and check how the Order mapping behaves after a database operation.
+
+```text
+          +--------------------------------------------+
+          |            OrderRepositoryTest             |
+          +--------------------------------------------+
+          | - TestEntityManager testEntityManager      |
+          | - OrderRespository orderRepository         |
+          | - Order order1                             |
+          | - Order order2                             |
+          +--------------------------------------------+
+          | ~ findAll_returnsAllOrders() : void        |
+          | ~ findById_whenFound_returnsOrder() : void |
+          +--------------------------------------------+
+                                 |
+               +-----------------+-----------------+
+               |                                   |
+             tests                           arranges with
+               |                                   |
+               v                                   v
++----------------------------+      +----------------------------+
+|      OrderRespository      |      |     TestEntityManager      |
++----------------------------+      +----------------------------+
+| + findAll() : List<Order>  |      | + persistAndFlush(entity)  |
++----------------------------+      +----------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/repositories/OrderRepositoryTest.java`**
+
+```java
+package com.example.FakeCommerce.repositories;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.context.annotation.Import;
+
+import com.example.FakeCommerce.config.TestJpaConfig;
+import com.example.FakeCommerce.schema.Order;
+import com.example.FakeCommerce.schema.OrderStatus;
+
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
+@Import(TestJpaConfig.class)
+public class OrderRepositoryTest {
+
+    @Autowired
+    private TestEntityManager testEntityManager;
+
+    @Autowired
+    private OrderRespository orderRepository;
+
+    private Order order1;
+    private Order order2;
+
+    @BeforeEach
+    void setUp() {
+        order1 = Order.builder().status(OrderStatus.PENDING).build();
+        order2 = Order.builder().status(OrderStatus.SHIPPED).build();
+
+        testEntityManager.persistAndFlush(order1);
+        testEntityManager.persistAndFlush(order2);
+
+        testEntityManager.clear();
+    }
+
+    @Test
+    void findAll_returnsAllOrders() {
+        List<Order> result = orderRepository.findAll();
+
+        assertEquals(2, result.size());
+    }
+
+    @Test
+    void findById_whenFound_returnsOrder() {
+        Optional<Order> result = orderRepository.findById(order1.getId());
+
+        assertTrue(result.isPresent());
+        assertEquals(OrderStatus.PENDING, result.get().getStatus());
+    }
+
+    @Test
+    void findById_whenNotFound_returnsEmpty() {
+        Optional<Order> result = orderRepository.findById(999L);
+
+        assertFalse(result.isPresent());
+    }
+
+    @Test
+    void save_persistsOrder() {
+        Order newOrder = Order.builder().status(OrderStatus.DELIVERED).build();
+
+        Order saved = orderRepository.save(newOrder);
+
+        assertEquals(OrderStatus.DELIVERED, saved.getStatus());
+        assertTrue(saved.getId() > 0);
+    }
+
+    @Test
+    void delete_softDeletesOrder() {
+        orderRepository.deleteById(order1.getId());
+        testEntityManager.flush();
+        testEntityManager.clear();
+
+        Optional<Order> result = orderRepository.findById(order1.getId());
+
+        assertFalse(result.isPresent());
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*OrderRepositoryTest" --rerun-tasks
+```
+
+**Expected** · 5 tests and zero failures.
+
+### 19 · OrderproductsRepository.java
+
+The single-order path uses findByOrderId. The list path loads matching lines in one batch.
+
+**Fix** · Fetch the product for one order or a batch of order IDs.
+
+```text
+ +--------------------------------------------------------------+
+ |                   OrderproductsRepository                    |
+ +--------------------------------------------------------------+
+ | + findLines(...) : List<OrderProducts>                       |
+ | + findByOrderId(Long orderId) : List<OrderProducts>          |
+ | + findByOrderWithProduct(Order order) : List<OrderProducts>  |
+ +--------------------------------------------------------------+
+                                 |
+                +----------------+------------------+
+                |                                   |
+             extends                             manages
+                |                                   |
+                v                                   v
++------------------------------+      +--------------------------+
+|        JpaRepository         |      |      OrderProducts       |
++------------------------------+      +--------------------------+
+| + findById(id) : Optional<T> |      | - Order order            |
++------------------------------+      | - Product product        |
+                                      +--------------------------+
+                                      | + getOrder() : Order     |
+                                      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/repositories/OrderproductsRepository.java`**
+
+```java
+package com.example.FakeCommerce.repositories;
+
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+import com.example.FakeCommerce.schema.Order;
+import com.example.FakeCommerce.schema.OrderProducts;
+
+
+public interface OrderproductsRepository extends JpaRepository<OrderProducts, Long> {
+    
+    @Query("select line from OrderProducts line join fetch line.product where line.order.id in :ids")
+    List<OrderProducts> findLines(java.util.Collection<Long> ids);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "product")
+    List<OrderProducts> findByOrderId(Long orderId);
+
+    @Query("SELECT op FROM OrderProducts op JOIN FETCH op.product WHERE op.order = :order")
+    List<OrderProducts> findByOrderWithProduct(Order order);
+    
+}
+```
+
+### 20 · OrderProductsRepositoryTest.java
+
+Persist a fixture and check how the OrderProducts mapping behaves after a database operation.
+
+```text
+  +----------------------------------------------------------+
+  |               OrderProductsRepositoryTest                |
+  +----------------------------------------------------------+
+  | - TestEntityManager testEntityManager                    |
+  | - OrderproductsRepository orderProductsRepository        |
+  | - Order order1                                           |
+  | - Order order2                                           |
+  | - Product product1                                       |
+  +----------------------------------------------------------+
+  | ~ findByOrderId_returnsMatchingOrderProducts() : void    |
+  | ~ findByOrderId_whenNoProducts_returnsEmptyList() : void |
+  +----------------------------------------------------------+
+                                |
+              +-----------------+----------------+
+              |                                  |
+            tests                          arranges with
+              |                                  |
+              v                                  v
++--------------------------+      +----------------------------+
+| OrderproductsRepository  |      |     TestEntityManager      |
++--------------------------+      +----------------------------+
+| + findLines(...)         |      | + persistAndFlush(entity)  |
++--------------------------+      +----------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/repositories/OrderProductsRepositoryTest.java`**
+
+```java
+package com.example.FakeCommerce.repositories;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.context.annotation.Import;
+
+import com.example.FakeCommerce.config.TestJpaConfig;
+import com.example.FakeCommerce.schema.Category;
+import com.example.FakeCommerce.schema.Order;
+import com.example.FakeCommerce.schema.OrderProducts;
+import com.example.FakeCommerce.schema.OrderStatus;
+import com.example.FakeCommerce.schema.Product;
+
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
+@Import(TestJpaConfig.class)
+public class OrderProductsRepositoryTest {
+
+    @Autowired
+    private TestEntityManager testEntityManager;
+
+    @Autowired
+    private OrderproductsRepository orderProductsRepository;
+
+    private Order order1;
+    private Order order2;
+    private Product product1;
+    private Product product2;
+    private OrderProducts orderProduct1;
+    private OrderProducts orderProduct2;
+    private OrderProducts orderProduct3;
+
+    @BeforeEach
+    void setUp() {
+        Category category = Category.builder().name("Electronics").build();
+        testEntityManager.persistAndFlush(category);
+
+        product1 = Product.builder()
+            .title("Phone")
+            .description("A phone")
+            .price(BigDecimal.valueOf(999.00).setScale(2, RoundingMode.HALF_UP))
+            .rating(BigDecimal.valueOf(4.5).setScale(2, RoundingMode.HALF_UP))
+            .category(category)
+            .build();
+        product2 = Product.builder()
+            .title("Laptop")
+            .description("A laptop")
+            .price(BigDecimal.valueOf(1999.00).setScale(2, RoundingMode.HALF_UP))
+            .rating(BigDecimal.valueOf(4.0).setScale(2, RoundingMode.HALF_UP))
+            .category(category)
+            .build();
+
+        testEntityManager.persistAndFlush(product1);
+        testEntityManager.persistAndFlush(product2);
+
+        order1 = Order.builder().status(OrderStatus.PENDING).build();
+        order2 = Order.builder().status(OrderStatus.SHIPPED).build();
+
+        testEntityManager.persistAndFlush(order1);
+        testEntityManager.persistAndFlush(order2);
+
+        orderProduct1 = OrderProducts.builder()
+            .order(order1)
+            .product(product1)
+            .quantity(2)
+            .build();
+        orderProduct2 = OrderProducts.builder()
+            .order(order1)
+            .product(product2)
+            .quantity(1)
+            .build();
+        orderProduct3 = OrderProducts.builder()
+            .order(order2)
+            .product(product1)
+            .quantity(3)
+            .build();
+
+        testEntityManager.persistAndFlush(orderProduct1);
+        testEntityManager.persistAndFlush(orderProduct2);
+        testEntityManager.persistAndFlush(orderProduct3);
+
+        testEntityManager.clear();
+    }
+
+    @Test
+    void findByOrderId_returnsMatchingOrderProducts() {
+        List<OrderProducts> result = orderProductsRepository.findByOrderId(order1.getId());
+
+        assertEquals(2, result.size());
+        assertTrue(result.stream().allMatch(op -> op.getOrder().getId().equals(order1.getId())));
+    }
+
+    @Test
+    void findByOrderId_whenNoProducts_returnsEmptyList() {
+        Order emptyOrder = Order.builder().status(OrderStatus.CANCELLED).build();
+        testEntityManager.persistAndFlush(emptyOrder);
+        testEntityManager.clear();
+
+        List<OrderProducts> result = orderProductsRepository.findByOrderId(emptyOrder.getId());
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void findByOrderWithProduct_returnsOrderProductsWithFetchedProduct() {
+        List<OrderProducts> result = orderProductsRepository.findByOrderWithProduct(order1);
+
+        assertEquals(2, result.size());
+        assertEquals("Phone", result.stream()
+            .filter(op -> op.getProduct().getId().equals(product1.getId()))
+            .findFirst().get().getProduct().getTitle());
+        assertEquals("Laptop", result.stream()
+            .filter(op -> op.getProduct().getId().equals(product2.getId()))
+            .findFirst().get().getProduct().getTitle());
+    }
+
+    @Test
+    void findByOrderWithProduct_whenNoProducts_returnsEmptyList() {
+        Order emptyOrder = Order.builder().status(OrderStatus.CANCELLED).build();
+        testEntityManager.persistAndFlush(emptyOrder);
+        testEntityManager.clear();
+
+        List<OrderProducts> result = orderProductsRepository.findByOrderWithProduct(emptyOrder);
+
+        assertTrue(result.isEmpty());
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*OrderProductsRepositoryTest" --rerun-tasks
+```
+
+**Expected** · 4 tests and zero failures.
+
+### 21 · ReviewRepository.java
+
+Filter by either parent ID.
+
+```text
+       +--------------------------------------------------+
+       |                 ReviewRepository                 |
+       +--------------------------------------------------+
+       | + findByProductId(Long productId) : List<Review> |
+       | + findByOrderId(Long orderId) : List<Review>     |
+       +--------------------------------------------------+
+                                 |
+                +----------------+------------------+
+                |                                   |
+             extends                             manages
+                |                                   |
+                v                                   v
++------------------------------+      +--------------------------+
+|        JpaRepository         |      |          Review          |
++------------------------------+      +--------------------------+
+| + findById(id) : Optional<T> |      | - String comment         |
++------------------------------+      | - Order order            |
+                                      +--------------------------+
+                                      | + getOrder() : Order     |
+                                      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/repositories/ReviewRepository.java`**
+
+```java
+package com.example.FakeCommerce.repositories;
+
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import com.example.FakeCommerce.schema.Review;
+
+@Repository
+public interface ReviewRepository extends JpaRepository<Review, Long> {
+
+    List<Review> findByProductId(Long productId);
+
+    List<Review> findByOrderId(Long orderId);
+}
+```
+
+### 22 · ReviewRepositoryTest.java
+
+Persist a fixture and check how the Review mapping behaves after a database operation.
+
+```text
+ +------------------------------------------------------------+
+ |                    ReviewRepositoryTest                    |
+ +------------------------------------------------------------+
+ | - TestEntityManager testEntityManager                      |
+ | - ReviewRepository reviewRepository                        |
+ | - Product product1                                         |
+ | - Product product2                                         |
+ | - Order order1                                             |
+ +------------------------------------------------------------+
+ | ~ findByProductId_returnsMatchingReviews() : void          |
+ | ~ findByProductId_whenNoReviews_returnsEmptyList() : void  |
+ +------------------------------------------------------------+
+                                |
+              +-----------------+----------------+
+              |                                  |
+            tests                          arranges with
+              |                                  |
+              v                                  v
++--------------------------+      +----------------------------+
+|     ReviewRepository     |      |     TestEntityManager      |
++--------------------------+      +----------------------------+
+| + findByProductId(...)   |      | + persistAndFlush(entity)  |
++--------------------------+      +----------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/repositories/ReviewRepositoryTest.java`**
+
+```java
+package com.example.FakeCommerce.repositories;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.context.annotation.Import;
+
+import com.example.FakeCommerce.config.TestJpaConfig;
+import com.example.FakeCommerce.schema.Category;
+import com.example.FakeCommerce.schema.Order;
+import com.example.FakeCommerce.schema.OrderStatus;
+import com.example.FakeCommerce.schema.Product;
+import com.example.FakeCommerce.schema.Review;
+
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
+@Import(TestJpaConfig.class)
+public class ReviewRepositoryTest {
+
+    @Autowired
+    private TestEntityManager testEntityManager;
+
+    @Autowired
+    private ReviewRepository reviewRepository;
+
+    private Product product1;
+    private Product product2;
+    private Order order1;
+    private Order order2;
+    private Review review1;
+    private Review review2;
+    private Review review3;
+
+    @BeforeEach
+    void setUp() {
+        Category category = Category.builder().name("Electronics").build();
+        testEntityManager.persistAndFlush(category);
+
+        product1 = Product.builder()
+            .title("Phone")
+            .description("A phone")
+            .price(BigDecimal.valueOf(999.00).setScale(2, RoundingMode.HALF_UP))
+            .rating(BigDecimal.valueOf(4.5).setScale(2, RoundingMode.HALF_UP))
+            .category(category)
+            .build();
+        product2 = Product.builder()
+            .title("Laptop")
+            .description("A laptop")
+            .price(BigDecimal.valueOf(1999.00).setScale(2, RoundingMode.HALF_UP))
+            .rating(BigDecimal.valueOf(4.0).setScale(2, RoundingMode.HALF_UP))
+            .category(category)
+            .build();
+
+        testEntityManager.persistAndFlush(product1);
+        testEntityManager.persistAndFlush(product2);
+
+        order1 = Order.builder().status(OrderStatus.DELIVERED).build();
+        order2 = Order.builder().status(OrderStatus.DELIVERED).build();
+
+        testEntityManager.persistAndFlush(order1);
+        testEntityManager.persistAndFlush(order2);
+
+        review1 = Review.builder()
+            .comment("Great phone!")
+            .rating(BigDecimal.valueOf(5.0).setScale(2, RoundingMode.HALF_UP))
+            .product(product1)
+            .order(order1)
+            .build();
+        review2 = Review.builder()
+            .comment("Decent phone")
+            .rating(BigDecimal.valueOf(3.0).setScale(2, RoundingMode.HALF_UP))
+            .product(product1)
+            .order(order2)
+            .build();
+        review3 = Review.builder()
+            .comment("Amazing laptop")
+            .rating(BigDecimal.valueOf(4.5).setScale(2, RoundingMode.HALF_UP))
+            .product(product2)
+            .order(order1)
+            .build();
+
+        testEntityManager.persistAndFlush(review1);
+        testEntityManager.persistAndFlush(review2);
+        testEntityManager.persistAndFlush(review3);
+
+        testEntityManager.clear();
+    }
+
+    @Test
+    void findByProductId_returnsMatchingReviews() {
+        List<Review> result = reviewRepository.findByProductId(product1.getId());
+
+        assertEquals(2, result.size());
+        assertTrue(result.stream().allMatch(r -> r.getProduct().getId().equals(product1.getId())));
+    }
+
+    @Test
+    void findByProductId_whenNoReviews_returnsEmptyList() {
+        Category category = Category.builder().name("Books").build();
+        testEntityManager.persistAndFlush(category);
+
+        Product productWithNoReviews = Product.builder()
+            .title("Book")
+            .description("A book")
+            .price(BigDecimal.valueOf(19.99).setScale(2, RoundingMode.HALF_UP))
+            .rating(BigDecimal.valueOf(0.0).setScale(2, RoundingMode.HALF_UP))
+            .category(category)
+            .build();
+        testEntityManager.persistAndFlush(productWithNoReviews);
+        testEntityManager.clear();
+
+        List<Review> result = reviewRepository.findByProductId(productWithNoReviews.getId());
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void findByOrderId_returnsMatchingReviews() {
+        List<Review> result = reviewRepository.findByOrderId(order1.getId());
+
+        assertEquals(2, result.size());
+        assertTrue(result.stream().allMatch(r -> r.getOrder().getId().equals(order1.getId())));
+    }
+
+    @Test
+    void findByOrderId_whenNoReviews_returnsEmptyList() {
+        Order orderWithNoReviews = Order.builder().status(OrderStatus.PENDING).build();
+        testEntityManager.persistAndFlush(orderWithNoReviews);
+        testEntityManager.clear();
+
+        List<Review> result = reviewRepository.findByOrderId(orderWithNoReviews.getId());
+
+        assertTrue(result.isEmpty());
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*ReviewRepositoryTest" --rerun-tasks
+```
+
+**Expected** · 4 tests and zero failures.
+
+```bat
+gradlew.bat test --tests "*RepositoryTest" --rerun-tasks
+```
+
+- [ ] **Check** · 19 repository tests pass across five classes.  
+Next → [6 DTOs](#step-6-dtos)
+
+## Step 6 DTOs
+
+### Category and product data
+
+### 23 · CreateCategoryRequestDto.java
+
+The client supplies only the name.
+
+```text
+    +--------------------------+
+    | CreateCategoryRequestDto |
+    +--------------------------+
+    | - String name            |
+    +--------------------------+
+    | + getName() : String     |
+    +--------------------------+
+                 |
+              input to
+                 |
+                 v
++----------------------------------+
+|         CategoryService          |
++----------------------------------+
+| + createCategory(...) : Category |
++----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/CreateCategoryRequestDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class CreateCategoryRequestDto {
+    
+    private String name;
+}
+```
 
 ### 24 · CreateProductRequestDto.java
 
@@ -2252,7 +2317,810 @@ public class GetProductWithDetailsResponseDto extends GetProductResponseDto {
 }
 ```
 
-### 27 · ProductRedisCache.java
+### Order requests
+
+```text
+CreateOrderRequestDTO             UpdateOrderRequestDto
+  +-- orderItems[]                  +-- status
+      +-- productId                 +-- orderItems[]
+      +-- quantity                      +-- productId
+                                        +-- action
+                                        +-- quantity
+```
+
+### 27 · OrderItemRequestDto.java
+
+A single line carries a product ID and quantity.
+
+```text
++----------------------------+
+|    OrderItemRequestDto     |
++----------------------------+
+| - Long productId           |
+| - Integer quantity         |
++----------------------------+
+| + getProductId() : Long    |
+| + getQuantity() : Integer  |
++----------------------------+
+              |
+     productId identifies
+              |
+              v
+ +--------------------------+
+ |         Product          |
+ +--------------------------+
+ | - String title           |
+ | - BigDecimal price       |
+ +--------------------------+
+ | + getTitle() : String    |
+ +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/OrderItemRequestDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class OrderItemRequestDto {
+
+    private Long productId;
+
+    private Integer quantity;
+    
+}
+```
+
+### 28 · CreateOrderRequestDTO.java
+
+Collect the lines in orderItems.
+
+```text
++------------------------------------------------+
+|             CreateOrderRequestDTO              |
++------------------------------------------------+
+| - List<OrderItemRequestDto> orderItems         |
++------------------------------------------------+
+| + getOrderItems() : List<OrderItemRequestDto>  |
++------------------------------------------------+
+                        |
+                  contains 0..*
+                        |
+                        v
+           +--------------------------+
+           |   OrderItemRequestDto    |
+           +--------------------------+
+           | - Long productId         |
+           | - Integer quantity       |
+           +--------------------------+
+           | + getProductId() : Long  |
+           +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/CreateOrderRequestDTO.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import java.util.List;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class CreateOrderRequestDTO {
+
+    private List<OrderItemRequestDto> orderItems;
+    
+}
+```
+
+### 29 · OrderItemAction.java
+
+Choose one update operation per product in this example.
+
+```text
++--------------------------------+
+|        OrderItemAction         |
++--------------------------------+
+| ADD                            |
+| REMOVE                         |
+| INCREMENT                      |
+| DECREMENT                      |
++--------------------------------+
+| + values() : OrderItemAction[] |
++--------------------------------+
+                |
+             used by
+                |
+                v
+   +--------------------------+
+   |    OrderItemActionDto    |
+   +--------------------------+
+   | - Long productId         |
+   | - Integer quantity       |
+   +--------------------------+
+   | + getProductId() : Long  |
+   +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/OrderItemAction.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+public enum OrderItemAction {
+    ADD,
+    REMOVE,
+    INCREMENT,
+    DECREMENT
+}
+```
+
+### 30 · OrderItemActionDto.java
+
+Associate the operation with a product. ADD can specify quantity.
+
+```text
+                +----------------------------------+
+                |        OrderItemActionDto        |
+                +----------------------------------+
+                | - Long productId                 |
+                | - Integer quantity               |
+                | - OrderItemAction action         |
+                +----------------------------------+
+                | + getProductId() : Long          |
+                | + getQuantity() : Integer        |
+                | + getAction() : OrderItemAction  |
+                +----------------------------------+
+                                  |
+                 +----------------+-------------------+
+                 |                                    |
+              action                        productId identifies
+                 |                                    |
+                 v                                    v
++--------------------------------+      +--------------------------+
+|        OrderItemAction         |      |         Product          |
++--------------------------------+      +--------------------------+
+| ADD                            |      | - String title           |
+| REMOVE                         |      | - BigDecimal price       |
++--------------------------------+      +--------------------------+
+| + values() : OrderItemAction[] |      | + getTitle() : String    |
++--------------------------------+      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/OrderItemActionDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class OrderItemActionDto {
+    
+    private Long productId;
+
+    private Integer quantity;
+
+    private OrderItemAction action;
+}
+```
+
+### 31 · UpdateOrderRequestDto.java
+
+Allow an order status change, line changes or both.
+
+```text
+        +----------------------------------------------+
+        |            UpdateOrderRequestDto             |
+        +----------------------------------------------+
+        | - OrderStatus status                         |
+        | - List<OrderItemActionDto> orderItems        |
+        +----------------------------------------------+
+        | + getStatus() : OrderStatus                  |
+        | + getOrderItems() : List<OrderItemActionDto> |
+        +----------------------------------------------+
+                                |
+               +----------------+-----------------+
+               |                                  |
+        optional status                     contains 0..*
+               |                                  |
+               v                                  v
++----------------------------+      +--------------------------+
+|        OrderStatus         |      |    OrderItemActionDto    |
++----------------------------+      +--------------------------+
+| PENDING                    |      | - Long productId         |
+| SHIPPED                    |      | - Integer quantity       |
++----------------------------+      +--------------------------+
+| + values() : OrderStatus[] |      | + getProductId() : Long  |
++----------------------------+      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/UpdateOrderRequestDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import java.util.List;
+
+import com.example.FakeCommerce.schema.OrderStatus;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class UpdateOrderRequestDto {
+
+    private OrderStatus status;
+
+    private List<OrderItemActionDto> orderItems;
+
+
+    
+}
+```
+
+### Order and review responses
+
+### 32 · OrderItemResponseDto.java
+
+Return product fields, quantity and subtotal.
+
+```text
+             +----------------------------------+
+             |       OrderItemResponseDto       |
+             +----------------------------------+
+             | - Long productId                 |
+             | - String productName             |
+             | - BigDecimal productPrice        |
+             | - String productImage            |
+             | - Integer quantity               |
+             | - BigDecimal subTotal            |
+             +----------------------------------+
+             | + getProductId() : Long          |
+             | + getProductName() : String      |
+             | + getProductPrice() : BigDecimal |
+             +----------------------------------+
+                               |
+              +----------------+----------------+
+              |                                 |
+        quantity from                      price from
+              |                                 |
+              v                                 v
++--------------------------+      +--------------------------+
+|      OrderProducts       |      |         Product          |
++--------------------------+      +--------------------------+
+| - Order order            |      | - String title           |
+| - Product product        |      | - BigDecimal price       |
++--------------------------+      +--------------------------+
+| + getOrder() : Order     |      | + getTitle() : String    |
++--------------------------+      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/OrderItemResponseDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class OrderItemResponseDto {
+    
+    private Long productId;
+
+    private String productName;
+
+    private BigDecimal productPrice;
+    
+    private String productImage;
+
+    private Integer quantity;
+
+    private BigDecimal subTotal;
+}
+```
+
+### 33 · GetOrderResponseDto.java
+
+Return the header with its mapped lines.
+
+```text
+         +--------------------------------------------+
+         |            GetOrderResponseDto             |
+         +--------------------------------------------+
+         | - Long id                                  |
+         | - OrderStatus status                       |
+         | - List<OrderItemResponseDto> items         |
+         | - LocalDateTime createdAt                  |
+         | - LocalDateTime updatedAt                  |
+         +--------------------------------------------+
+         | + getId() : Long                           |
+         | + getStatus() : OrderStatus                |
+         | + getItems() : List<OrderItemResponseDto>  |
+         +--------------------------------------------+
+                                |
+               +----------------+-----------------+
+               |                                  |
+            status                          contains 0..*
+               |                                  |
+               v                                  v
++----------------------------+      +--------------------------+
+|        OrderStatus         |      |   OrderItemResponseDto   |
++----------------------------+      +--------------------------+
+| PENDING                    |      | - Long productId         |
+| SHIPPED                    |      | - String productName     |
++----------------------------+      +--------------------------+
+| + values() : OrderStatus[] |      | + getProductId() : Long  |
++----------------------------+      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/GetOrderResponseDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import com.example.FakeCommerce.schema.OrderStatus;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class GetOrderResponseDto {
+    
+
+    private Long id;
+
+    private OrderStatus status;
+
+    private List<OrderItemResponseDto> items;
+
+    private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
+}
+```
+
+### 34 · GetOrderSummaryResponseDto.java
+
+Add totalItems and totalPrice to the summary.
+
+```text
+         +--------------------------------------------+
+         |         GetOrderSummaryResponseDto         |
+         +--------------------------------------------+
+         | - Long id                                  |
+         | - OrderStatus status                       |
+         | - List<OrderItemResponseDto> items         |
+         | - Integer totalItems                       |
+         | - BigDecimal totalPrice                    |
+         | - LocalDateTime createdAt                  |
+         | - LocalDateTime updatedAt                  |
+         +--------------------------------------------+
+         | + getId() : Long                           |
+         | + getStatus() : OrderStatus                |
+         | + getItems() : List<OrderItemResponseDto>  |
+         +--------------------------------------------+
+                                |
+               +----------------+-----------------+
+               |                                  |
+            status                          contains 0..*
+               |                                  |
+               v                                  v
++----------------------------+      +--------------------------+
+|        OrderStatus         |      |   OrderItemResponseDto   |
++----------------------------+      +--------------------------+
+| PENDING                    |      | - Long productId         |
+| SHIPPED                    |      | - String productName     |
++----------------------------+      +--------------------------+
+| + values() : OrderStatus[] |      | + getProductId() : Long  |
++----------------------------+      +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/GetOrderSummaryResponseDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import java.util.List;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+import com.example.FakeCommerce.schema.OrderStatus;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class GetOrderSummaryResponseDto {
+    
+    private Long id;
+
+    private OrderStatus status;
+
+    private List<OrderItemResponseDto> items;
+
+    private Integer totalItems;
+
+    private BigDecimal totalPrice;
+
+    private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
+}
+```
+
+### 35 · GetReviewResponseDto.java
+
+Return IDs instead of nested objects.
+
+```text
+                    +----------------------------+
+                    |    GetReviewResponseDto    |
+                    +----------------------------+
+                    | - Long id                  |
+                    | - Long productId           |
+                    | - Long orderId             |
+                    | - BigDecimal rating        |
+                    | - String comment           |
+                    | - LocalDateTime createdAt  |
+                    +----------------------------+
+                    | + getId() : Long           |
+                    | + getProductId() : Long    |
+                    | + getOrderId() : Long      |
+                    +----------------------------+
+                                   |
+              +--------------------+----------------+
+              |                                     |
+         mapped from                           created by
+              |                                     |
+              v                                     v
++--------------------------+      +----------------------------------+
+|          Review          |      |          ReviewAdapter           |
++--------------------------+      +----------------------------------+
+| - String comment         |      | + mapToGetReviewResponseDto(...) |
+| - Order order            |      +----------------------------------+
++--------------------------+
+| + getOrder() : Order     |
++--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/dtos/GetReviewResponseDto.java`**
+
+```java
+package com.example.FakeCommerce.dtos;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class GetReviewResponseDto {
+
+    private Long id;
+
+    private Long productId;
+
+    private Long orderId;
+
+    private BigDecimal rating;
+
+    private String comment;
+
+    private LocalDateTime createdAt;
+}
+```
+
+### 36 · ApiResponse.java
+
+Wrap category, product and order responses. Successful reviews use their own response shape.
+
+```text
+                 +----------------------------------+
+                 |           ApiResponse            |
+                 +----------------------------------+
+                 | - boolean success                |
+                 | - String message                 |
+                 | - String error                   |
+                 | - T data                         |
+                 +----------------------------------+
+                 | + success(...) : ApiResponse<T>  |
+                 | + error(...) : ApiResponse<T>    |
+                 | + isSuccess() : boolean          |
+                 | + getMessage() : String          |
+                 | + getError() : String            |
+                 +----------------------------------+
+                                   |
+              +--------------------+----------------+
+              |                                     |
+      example data type                    error response from
+              |                                     |
+              v                                     v
++--------------------------+      +----------------------------------+
+|   GetOrderResponseDto    |      |      GlobalExceptionHandler      |
++--------------------------+      +----------------------------------+
+| - Long id                |      | + handleBadRequestException(...) |
+| - OrderStatus status     |      +----------------------------------+
++--------------------------+
+| + getId() : Long         |
++--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/utils/ApiResponse.java`**
+
+```java
+package com.example.FakeCommerce.utils;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+@Builder
+public class ApiResponse<T> {
+
+    private boolean success;
+    private String message;
+    private String error;
+    private T data;
+
+    public static <T> ApiResponse<T> success(T data, String message) {
+        return ApiResponse.<T>builder()
+            .success(true)
+            .message(message)
+            .data(data)
+            .build();
+    }
+
+    public static <T> ApiResponse<T> error(String error, String message) {
+        return ApiResponse.<T>builder()
+            .success(false)
+            .error(error)
+            .message(message)
+            .build();
+    }
+    
+}
+```
+
+```bat
+gradlew.bat classes
+```
+
+- [ ] **Check** · The DTOs compile. The mapping and JSON checks follow in the service and controller tests.  
+Next → [7 Adapters and cache](#step-7-adapters-and-cache)
+
+## Step 7 Adapters and cache
+
+The order adapter reads order lines. The review adapter extracts parent IDs. The product cache stores a summary as JSON.
+
+### 37 · OrderAdapter.java
+
+Turn the join rows into line DTOs. Read product fields from the fetched associations.
+
+**Fix** · Group the fetched lines by order ID. This avoids one repository call per order.
+
+```text
++------------------------------------------------------------------+
+|                           OrderAdapter                           |
++------------------------------------------------------------------+
+| - OrderproductsRepository orderproductsRepository                |
++------------------------------------------------------------------+
+| + mapToGetOrderResponseDtoList(...) : List<GetOrderResponseDto>  |
+| + mapToGetOrderResponseDto(Order order) : GetOrderResponseDto    |
+| - build(...) : GetOrderResponseDto                               |
+| + mapToOrderItemResponseDto(...) : List<OrderItemResponseDto>    |
++------------------------------------------------------------------+
+                                  |
+              +-------------------+-------------------+
+              |                                       |
+           queries                                 builds
+              |                                       |
+              v                                       v
++--------------------------+            +--------------------------+
+| OrderproductsRepository  |            |   GetOrderResponseDto    |
++--------------------------+            +--------------------------+
+| + findLines(...)         |            | - Long id                |
++--------------------------+            | - OrderStatus status     |
+                                        +--------------------------+
+                                        | + getId() : Long         |
+                                        +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/adapters/OrderAdapter.java`**
+
+```java
+package com.example.FakeCommerce.adapters;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Component;
+
+import com.example.FakeCommerce.dtos.GetOrderResponseDto;
+import com.example.FakeCommerce.dtos.OrderItemResponseDto;
+import com.example.FakeCommerce.repositories.OrderproductsRepository;
+import com.example.FakeCommerce.schema.Order;
+import com.example.FakeCommerce.schema.OrderProducts;
+
+import lombok.RequiredArgsConstructor;
+
+
+@Component
+@RequiredArgsConstructor
+public class OrderAdapter { 
+    // TODO(https://github.com/singhsanket143/FakeCommerceSpring/issues/1): try to implement this using mapstruct
+    
+    private final OrderproductsRepository orderproductsRepository;
+
+    public List<GetOrderResponseDto> mapToGetOrderResponseDtoList(List<Order> orders) {
+        if (orders.isEmpty()) return List.of();
+
+        List<Long> ids = orders.stream().map(Order::getId).toList();
+        var grouped = orderproductsRepository.findLines(ids).stream()
+                .collect(Collectors.groupingBy(line -> line.getOrder().getId()));
+
+        return orders.stream()
+                .map(order -> build(order, grouped.getOrDefault(order.getId(), List.of())))
+                .toList();
+    }
+
+    public GetOrderResponseDto mapToGetOrderResponseDto(Order order) {
+
+        List<OrderProducts> orderProducts = orderproductsRepository.findByOrderId(order.getId());
+        return build(order, orderProducts);
+    }
+
+    private GetOrderResponseDto build(Order order, List<OrderProducts> orderProducts) {
+        List<OrderItemResponseDto> items = mapToOrderItemResponseDto(orderProducts);
+        
+        return GetOrderResponseDto.builder()
+            .id(order.getId())
+            .status(order.getStatus())
+            .createdAt(order.getCreatedAt())
+            .updatedAt(order.getUpdatedAt())
+            .items(items)
+            .build();
+
+    }
+
+    public List<OrderItemResponseDto> mapToOrderItemResponseDto(List<OrderProducts> orderProducts) {
+        return orderProducts.stream()
+            .map(op -> OrderItemResponseDto.builder()
+                .productId(op.getProduct().getId())
+                .quantity(op.getQuantity())
+                .productName(op.getProduct().getTitle())
+                .productPrice(op.getProduct().getPrice())
+                .productImage(op.getProduct().getImage())
+                .subTotal(op.getProduct().getPrice().multiply(BigDecimal.valueOf(op.getQuantity())))
+                .build())
+            .collect(Collectors.toList());
+    }
+}
+```
+
+### 38 · ReviewAdapter.java
+
+Read the IDs from the two associations.
+
+```text
++--------------------------------------------------------------------+
+|                           ReviewAdapter                            |
++--------------------------------------------------------------------+
+| + mapToGetReviewResponseDtoList(...) : List<GetReviewResponseDto>  |
+| + mapToGetReviewResponseDto(Review review) : GetReviewResponseDto  |
++--------------------------------------------------------------------+
+                                   |
+              +--------------------+--------------------+
+              |                                         |
+            reads                                    builds
+              |                                         |
+              v                                         v
++--------------------------+              +--------------------------+
+|          Review          |              |   GetReviewResponseDto   |
++--------------------------+              +--------------------------+
+| - String comment         |              | - Long id                |
+| - Order order            |              | - Long productId         |
++--------------------------+              +--------------------------+
+| + getOrder() : Order     |              | + getId() : Long         |
++--------------------------+              +--------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/adapters/ReviewAdapter.java`**
+
+```java
+package com.example.FakeCommerce.adapters;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Component;
+
+import com.example.FakeCommerce.dtos.GetReviewResponseDto;
+import com.example.FakeCommerce.schema.Review;
+
+@Component
+public class ReviewAdapter {
+
+    public List<GetReviewResponseDto> mapToGetReviewResponseDtoList(List<Review> reviews) {
+        return reviews.stream()
+                .map(this::mapToGetReviewResponseDto)
+                .collect(Collectors.toList());
+    }
+
+    public GetReviewResponseDto mapToGetReviewResponseDto(Review review) {
+        return GetReviewResponseDto.builder()
+                .id(review.getId())
+                .productId(review.getProduct().getId())
+                .orderId(review.getOrder().getId())
+                .rating(review.getRating())
+                .comment(review.getComment())
+                .createdAt(review.getCreatedAt())
+                .build();
+    }
+}
+```
+
+### 39 · ProductRedisCache.java
 
 Read a JSON string and deserialize it with Jackson 3. A missing key falls back to the database. A Redis connection failure can still fail the request.
 
@@ -2348,7 +3216,371 @@ public class ProductRedisCache {
 }
 ```
 
-### 28 · ProductService.java
+```bat
+gradlew.bat test --tests "*ApplicationStartupTest" --rerun-tasks
+```
+
+- [ ] **Check** · Spring creates the adapters and cache bean. The live Redis read comes in step 12.  
+Next → [8 Services](#step-8-services)
+
+## Step 8 Services
+
+### Define the exceptions used by the services
+
+### 40 · BadRequestException.java
+
+Define the exception used by the handler for 400 for bad input.
+
+```text
+              +----------------------------------------+
+              |          BadRequestException           |
+              +----------------------------------------+
+              | + BadRequestException(String message)  |
+              +----------------------------------------+
+                                   |
+              +--------------------+----------------+
+              |                                     |
+           extends                             handled by
+              |                                     |
+              v                                     v
++--------------------------+      +----------------------------------+
+|     RuntimeException     |      |      GlobalExceptionHandler      |
++--------------------------+      +----------------------------------+
+| + getMessage() : String  |      | + handleBadRequestException(...) |
++--------------------------+      +----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/exceptions/BadRequestException.java`**
+
+```java
+package com.example.FakeCommerce.exceptions;
+
+public class BadRequestException extends RuntimeException {
+    public BadRequestException(String message) {
+        super(message);
+    }
+}
+```
+
+### 41 · ResourceNotFoundException.java
+
+Define the exception used by the handler for 404 for a missing ID.
+
+```text
+           +----------------------------------------------+
+           |          ResourceNotFoundException           |
+           +----------------------------------------------+
+           | + ResourceNotFoundException(String message)  |
+           +----------------------------------------------+
+                                   |
+              +--------------------+----------------+
+              |                                     |
+           extends                             handled by
+              |                                     |
+              v                                     v
++--------------------------+      +----------------------------------+
+|     RuntimeException     |      |      GlobalExceptionHandler      |
++--------------------------+      +----------------------------------+
+| + getMessage() : String  |      | + handleBadRequestException(...) |
++--------------------------+      +----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/exceptions/ResourceNotFoundException.java`**
+
+```java
+package com.example.FakeCommerce.exceptions;
+
+public class ResourceNotFoundException extends RuntimeException {
+    public ResourceNotFoundException(String message) {
+        super(message);
+    }
+}
+```
+
+### 42 · ResourceDeletionException.java
+
+Define the exception used by the handler for 409 for a deletion conflict.
+
+```text
+           +----------------------------------------------+
+           |          ResourceDeletionException           |
+           +----------------------------------------------+
+           | + ResourceDeletionException(String message)  |
+           +----------------------------------------------+
+                                   |
+              +--------------------+----------------+
+              |                                     |
+           extends                             handled by
+              |                                     |
+              v                                     v
++--------------------------+      +----------------------------------+
+|     RuntimeException     |      |      GlobalExceptionHandler      |
++--------------------------+      +----------------------------------+
+| + getMessage() : String  |      | + handleBadRequestException(...) |
++--------------------------+      +----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/exceptions/ResourceDeletionException.java`**
+
+```java
+package com.example.FakeCommerce.exceptions;
+
+public class ResourceDeletionException extends RuntimeException {
+    public ResourceDeletionException(String message) {
+        super(message);
+    }
+}
+```
+
+### Implement business rules
+
+Build CategoryService first. ProductService calls it to resolve the category.
+
+### 43 · CategoryService.java
+
+Build the entity, save it and return the generated ID.
+
+```text
++------------------------------------------+
+|             CategoryService              |
++------------------------------------------+
+| - CategoryRepository categoryRepository  |
++------------------------------------------+
+| + createCategory(...) : Category         |
+| + getAllCategories() : List<Category>    |
+| + getCategoryById(Long id) : Category    |
+| + deleteCategory(Long id) : void         |
++------------------------------------------+
+                     |
+                    uses
+                     |
+                     v
+      +------------------------------+
+      |      CategoryRepository      |
+      +------------------------------+
+      | + findAll() : List<Category> |
+      +------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/services/CategoryService.java`**
+
+```java
+package com.example.FakeCommerce.services;
+
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+
+import com.example.FakeCommerce.dtos.CreateCategoryRequestDto;
+import com.example.FakeCommerce.exceptions.ResourceNotFoundException;
+import com.example.FakeCommerce.repositories.CategoryRepository;
+import com.example.FakeCommerce.schema.Category;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CategoryService {
+
+    private final CategoryRepository categoryRepository;
+
+    public Category createCategory(CreateCategoryRequestDto requestDto) {
+        Category newCategory = Category.builder()
+            .name(requestDto.getName())
+            .build();
+
+        return categoryRepository.save(newCategory);
+    }
+
+    public List<Category> getAllCategories() {
+        log.warn("getAllCategories method called");
+        return categoryRepository.findAll();
+    }
+
+    public Category getCategoryById(Long id) {
+        log.info("getCategoryById method called with id {}", id);
+        return categoryRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Category with id " + id + " not found"));
+    }
+
+    public void deleteCategory(Long id) {
+        Category category = categoryRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Category with id " + id + " not found"));
+        categoryRepository.delete(category);
+        log.info("Category with id {} deleted successfully", id);
+    }
+    
+}
+```
+
+### 44 · CategoryServiceTest.java
+
+Verify category creation, lookup and deletion.
+
+```text
+         +------------------------------------------------------+
+         |                 CategoryServiceTest                  |
+         +------------------------------------------------------+
+         | - CategoryRepository categoryRepository              |
+         | - CategoryService categoryService                    |
+         +------------------------------------------------------+
+         | ~ createCategory_savesAndReturnsCategory() : void    |
+         | ~ getCategoryById_whenFound_returnsCategory() : void |
+         +------------------------------------------------------+
+                                     |
+                  +------------------+--------------------+
+                  |                                       |
+                tests                                   mocks
+                  |                                       |
+                  v                                       v
++----------------------------------+      +------------------------------+
+|         CategoryService          |      |      CategoryRepository      |
++----------------------------------+      +------------------------------+
+| + createCategory(...) : Category |      | + findAll() : List<Category> |
++----------------------------------+      +------------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/services/CategoryServiceTest.java`**
+
+```java
+package com.example.FakeCommerce.services;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.example.FakeCommerce.dtos.CreateCategoryRequestDto;
+import com.example.FakeCommerce.exceptions.ResourceNotFoundException;
+import com.example.FakeCommerce.repositories.CategoryRepository;
+import com.example.FakeCommerce.schema.Category;
+
+@ExtendWith(MockitoExtension.class)
+public class CategoryServiceTest {
+    
+    @Mock
+    private CategoryRepository categoryRepository;
+
+    @InjectMocks
+    private CategoryService categoryService;
+
+
+    @Test
+    void createCategory_savesAndReturnsCategory() {
+        // arrange.
+        CreateCategoryRequestDto dto = CreateCategoryRequestDto.builder().name("Test Category").build();
+        Category testCategory = Category.builder().name("Test Category").build();
+        testCategory.setId(1L);
+        when(categoryRepository.save(any(Category.class))).thenReturn(testCategory);
+
+        // act.
+        Category result = categoryService.createCategory(dto);
+
+        // assert.
+        assertEquals("Test Category", result.getName());
+        assertEquals(1L, result.getId());
+    }
+
+    @Test
+    void getCategoryById_whenFound_returnsCategory() {
+        // arrange.
+        Category testCategory = Category.builder().name("Test Category").build();
+        testCategory.setId(1L);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(testCategory));
+
+        // act.
+        Category result = categoryService.getCategoryById(1L);
+
+        // assert.
+        assertEquals("Test Category", result.getName());
+        assertEquals(1L, result.getId());
+    }
+
+    @Test
+    void getCategoryById_whenNotFound_throwsResourceNotFoundException() {
+        // arrange.
+        when(categoryRepository.findById(2L)).thenReturn(Optional.empty());
+
+        // act and assert.
+        assertThrows(ResourceNotFoundException.class, () -> categoryService.getCategoryById(2L));
+    }
+
+    @Test
+    void getAllCategories_returnsList() {
+        // arrange.
+        Category cat1 = Category.builder().name("Electronics").build();
+        cat1.setId(1L);
+        Category cat2 = Category.builder().name("Clothing").build();
+        cat2.setId(2L);
+        when(categoryRepository.findAll()).thenReturn(List.of(cat1, cat2));
+
+        // act.
+        List<Category> result = categoryService.getAllCategories();
+
+        // assert.
+        assertEquals(2, result.size());
+        assertEquals("Electronics", result.get(0).getName());
+        assertEquals("Clothing", result.get(1).getName());
+    }
+
+    @Test
+    void getAllCategories_whenEmpty_returnsEmptyList() {
+        // arrange.
+        when(categoryRepository.findAll()).thenReturn(Collections.emptyList());
+
+        // act.
+        List<Category> result = categoryService.getAllCategories();
+
+        // assert.
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void deleteCategory_whenFound_deletesSuccessfully() {
+        // arrange.
+        Category testCategory = Category.builder().name("Test Category").build();
+        testCategory.setId(1L);
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(testCategory));
+
+        // act.
+        categoryService.deleteCategory(1L);
+
+        // assert.
+        verify(categoryRepository).delete(testCategory);
+    }
+
+    @Test
+    void deleteCategory_whenNotFound_throwsResourceNotFoundException() {
+        // arrange.
+        when(categoryRepository.findById(99L)).thenReturn(Optional.empty());
+
+        // act and assert.
+        assertThrows(ResourceNotFoundException.class, () -> categoryService.deleteCategory(99L));
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*CategoryServiceTest" --rerun-tasks
+```
+
+**Expected** · 7 tests and zero failures.
+
+### 45 · ProductService.java
 
 Resolve the category before saving. For reads, check the cache before calling findById.
 
@@ -2513,7 +3745,7 @@ public class ProductService {
 }
 ```
 
-### 29 · ProductServiceTest.java
+### 46 · ProductServiceTest.java
 
 Verify cache hit and miss branches independently.
 
@@ -2827,1381 +4059,6 @@ gradlew.bat test --tests "*ProductServiceTest" --rerun-tasks
 ```
 
 **Expected** · 14 tests and zero failures.
-
-
-
-### 30 · ProductController.java
-
-Expose summary, details, category search and creation endpoints.
-
-```text
-    +------------------------------------------------------------------+
-    |                        ProductController                         |
-    +------------------------------------------------------------------+
-    | - ProductService productService                                  |
-    +------------------------------------------------------------------+
-    | + getAllProducts(...) : ResponseEntity<...>                      |
-    | + getProductById(...) : ResponseEntity<...>                      |
-    | + getProductWithDetailsById(...) : ResponseEntity<...>           |
-    | + createProduct(...) : ResponseEntity<ApiResponse<Product>>      |
-    | + deleteProduct(...) : ResponseEntity<ApiResponse<Void>>         |
-    | + getProductsByCategory(...) : ResponseEntity<...>               |
-    | + getAllCategories() : ResponseEntity<ApiResponse<List<String>>> |
-    +------------------------------------------------------------------+
-                                      |
-                 +--------------------+-------------------+
-                 |                                        |
-           delegates to                               wraps in
-                 |                                        |
-                 v                                        v
-+--------------------------------+      +----------------------------------+
-|         ProductService         |      |           ApiResponse            |
-+--------------------------------+      +----------------------------------+
-| + createProduct(...) : Product |      | - boolean success                |
-+--------------------------------+      | - String message                 |
-                                        +----------------------------------+
-                                        | + success(...) : ApiResponse<T>  |
-                                        +----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/controllers/ProductController.java`**
-
-```java
-package com.example.FakeCommerce.controllers;
-
-import java.util.List;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-
-import com.example.FakeCommerce.dtos.CreateProductRequestDto;
-import com.example.FakeCommerce.dtos.GetProductResponseDto;
-import com.example.FakeCommerce.dtos.GetProductWithDetailsResponseDto;
-import com.example.FakeCommerce.schema.Product;
-import com.example.FakeCommerce.services.ProductService;
-import com.example.FakeCommerce.utils.ApiResponse;
-
-import lombok.RequiredArgsConstructor;
-
-@RestController
-@RequestMapping("/api/v1/products")
-@RequiredArgsConstructor
-public class ProductController {
-
-    private final ProductService productService;
-
-    @GetMapping
-    public ResponseEntity<ApiResponse<List<GetProductResponseDto>>> getAllProducts() {
-        List<GetProductResponseDto> products = productService.getAllProducts();
-        return ResponseEntity
-                .ok(ApiResponse.success(products, "Products fetched successfully"));
-    }
-
-    @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<GetProductResponseDto>> getProductById(@PathVariable Long id) {
-        GetProductResponseDto product = productService.getProductById(id);
-        return ResponseEntity
-                .ok(ApiResponse.success(product, "Product fetched successfully"));
-    }
-
-    @GetMapping("/{id}/details")
-    public ResponseEntity<ApiResponse<GetProductWithDetailsResponseDto>> getProductWithDetailsById(@PathVariable Long id) {
-        GetProductWithDetailsResponseDto product = productService.getProductWithDetailsById(id);
-        return ResponseEntity
-                .ok(ApiResponse.success(product, "Product details fetched successfully"));
-    }
-
-    @PostMapping
-    public ResponseEntity<ApiResponse<Product>> createProduct(@RequestBody CreateProductRequestDto requestDto) {
-        Product product = productService.createProduct(requestDto);
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(ApiResponse.success(product, "Product created successfully"));
-    }
-
-    @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteProduct(@PathVariable Long id) {
-        productService.deleteProduct(id);
-        return ResponseEntity
-                .ok(ApiResponse.success(null, "Product deleted successfully"));
-    }
-
-    @GetMapping("/search")
-    public ResponseEntity<ApiResponse<List<Product>>> getProductsByCategory(@RequestParam("categoryName") String category) {
-        List<Product> products = productService.getProductsByCategory(category);
-        return ResponseEntity
-                .ok(ApiResponse.success(products, "Products fetched successfully"));
-    }
-
-    @GetMapping("/categories")
-    public ResponseEntity<ApiResponse<List<String>>> getAllCategories() {
-        List<String> categories = productService.getAllCategories();
-        return ResponseEntity
-                .ok(ApiResponse.success(categories, "Categories fetched successfully"));
-    }
-}
-```
-
-
-
-### Run the API
-
-**CMD 1**
-
-```bat
-gradlew.bat bootRun
-```
-
-**CMD 2**
-
-```bat
-set "API=http://127.0.0.1:8080/api/v1"
-```
-
-
-
-```bat
-curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Keyboard\",\"price\":120,\"rating\":4.5,\"categoryId\":%CAT%}"
-```
-
-
-
-```bat
-set /p "KEY=Enter keyboard ID: "
-```
-
-
-
-```bat
-curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Mouse\",\"price\":40,\"rating\":4.0,\"categoryId\":%CAT%}"
-```
-
-
-
-```bat
-set /p "MOUSE=Enter mouse ID: "
-```
-
-
-
-```bat
-curl.exe -i "%API%/products/%KEY%/details"
-curl.exe -i "%API%/products/search?categoryName=Electronics"
-curl.exe -i "%API%/products/categories"
-curl.exe -i "%API%/products/%KEY%"
-curl.exe -i "%API%/products/%KEY%"
-docker compose exec -T redis redis-cli TTL product:summary:%KEY%
-```
-
-
-
-- [ ] **Step 5 passed** · Two 201 responses, Electronics in details, cache miss then hit, positive TTL.
-
-## Step 6 Orders
-
-An order can contain many products and a product can appear in many orders. Use a join entity because each pair also carries a quantity.
-
-```text
-+-----------+      +--------------------+      +-----------+
-| Order     |      | OrderProducts      |      | Product   |
-+-----------+      +--------------------+      +-----------+
-| id = O    |<-----| order_id   = O     |      | id = K    |
-| PENDING   |      | product_id = K     |----->| price 120 |
-+-----------+      | quantity   = 2     |      +-----------+
-                   +--------------------+
-                   second row: O, M, 1
-                   total: 2 * 120 + 1 * 40 = 280
-```
-
-### 31 · OrderStatus.java
-
-The first constant is PENDING. Existing rows depend on the ordinal positions.
-
-```text
- +----------------------------+
- |        OrderStatus         |
- +----------------------------+
- | PENDING                    |
- | SHIPPED                    |
- | DELIVERED                  |
- | CANCELLED                  |
- +----------------------------+
- | + values() : OrderStatus[] |
- +----------------------------+
-               |
-            used by
-               |
-               v
-+------------------------------+
-|            Order             |
-+------------------------------+
-| - OrderStatus status         |
-+------------------------------+
-| + getStatus() : OrderStatus  |
-+------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/schema/OrderStatus.java`**
-
-```java
-package com.example.FakeCommerce.schema;
-
-public enum OrderStatus {
-    PENDING,
-    SHIPPED,
-    DELIVERED,
-    CANCELLED
-}
-```
-
-### 32 · Order.java
-
-Save the header before assembling the lines.
-
-**Fix** · Map the ordinal explicitly to the SMALLINT in V1. Keep the enum order stable.
-
-```text
-                 +------------------------------+
-                 |            Order             |
-                 +------------------------------+
-                 | - OrderStatus status         |
-                 +------------------------------+
-                 | + getStatus() : OrderStatus  |
-                 +------------------------------+
-                                 |
-               +-----------------+-----------------+
-               |                                   |
-            extends                           status 0..1
-               |                                   |
-               v                                   v
-+----------------------------+      +----------------------------+
-|         BaseEntity         |      |        OrderStatus         |
-+----------------------------+      +----------------------------+
-| - Long id                  |      | PENDING                    |
-| - LocalDateTime createdAt  |      | SHIPPED                    |
-+----------------------------+      +----------------------------+
-| + getId() : Long           |      | + values() : OrderStatus[] |
-+----------------------------+      +----------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/schema/Order.java`**
-
-```java
-package com.example.FakeCommerce.schema;
-
-import java.util.List;
-
-import org.hibernate.annotations.SQLDelete;
-import org.hibernate.annotations.SQLRestriction;
-
-import jakarta.persistence.Entity;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinTable;
-import jakarta.persistence.ManyToMany;
-import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-import lombok.Builder;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Entity
-@Builder
-@Table(name = "orders")
-@SQLDelete(sql = "UPDATE orders SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
-@SQLRestriction("deleted_at IS NULL")
-public class Order extends BaseEntity {
-
-    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.ORDINAL)
-    @org.hibernate.annotations.JdbcTypeCode(java.sql.Types.SMALLINT)
-    private OrderStatus status;
-
-}
-```
-
-### 33 · OrderProducts.java
-
-Each row points to exactly one order and one product. The two ManyToOne mappings own both foreign keys.
-
-```text
-             +--------------------------------------+
-             |            OrderProducts             |
-             +--------------------------------------+
-             | - Order order                        |
-             | - Product product                    |
-             | - Integer quantity                   |
-             +--------------------------------------+
-             | + getOrder() : Order                 |
-             | + getProduct() : Product             |
-             | + getQuantity() : Integer            |
-             | + setOrder(Order order) : void       |
-             | + setProduct(Product product) : void |
-             +--------------------------------------+
-                                 |
-                +----------------+------------------+
-                |                                   |
-          belongs to 1                        references 1
-                |                                   |
-                v                                   v
-+------------------------------+      +--------------------------+
-|            Order             |      |         Product          |
-+------------------------------+      +--------------------------+
-| - OrderStatus status         |      | - String title           |
-+------------------------------+      | - BigDecimal price       |
-| + getStatus() : OrderStatus  |      +--------------------------+
-+------------------------------+      | + getTitle() : String    |
-                                      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/schema/OrderProducts.java`**
-
-```java
-package com.example.FakeCommerce.schema;
-
-import org.hibernate.annotations.SQLDelete;
-import org.hibernate.annotations.SQLRestriction;
-
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-import lombok.Builder;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Entity
-@Builder
-@Table(name = "order_products")
-@SQLDelete(sql = "UPDATE order_products SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
-@SQLRestriction("deleted_at IS NULL")
-public class OrderProducts extends BaseEntity {
-
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id", nullable = false)
-    private Order order;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
-
-
-    @Column(nullable = false)
-    private Integer quantity;
-    
-}
-```
-
-### 34 · OrderRespository.java
-
-Keep the course spelling. This repository loads order headers.
-
-```text
-              +----------------------------------------+
-              |            OrderRespository            |
-              +----------------------------------------+
-              | + findById(Long id) : Optional<Order>  |
-              | + findAll() : List<Order>              |
-              +----------------------------------------+
-                                   |
-                +------------------+------------------+
-                |                                     |
-             extends                               manages
-                |                                     |
-                v                                     v
-+------------------------------+      +------------------------------+
-|        JpaRepository         |      |            Order             |
-+------------------------------+      +------------------------------+
-| + findById(id) : Optional<T> |      | - OrderStatus status         |
-+------------------------------+      +------------------------------+
-                                      | + getStatus() : OrderStatus  |
-                                      +------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/repositories/OrderRespository.java`**
-
-```java
-package com.example.FakeCommerce.repositories;
-
-
-import java.util.List;
-
-import org.springframework.data.jpa.repository.JpaRepository;
-
-import com.example.FakeCommerce.schema.Order;
-
-public interface OrderRespository extends JpaRepository<Order, Long> {
-
-    
-}
-```
-
-### 35 · OrderRepositoryTest.java
-
-Persist a fixture and check how the Order mapping behaves after a database operation.
-
-```text
-          +--------------------------------------------+
-          |            OrderRepositoryTest             |
-          +--------------------------------------------+
-          | - TestEntityManager testEntityManager      |
-          | - OrderRespository orderRepository         |
-          | - Order order1                             |
-          | - Order order2                             |
-          +--------------------------------------------+
-          | ~ findAll_returnsAllOrders() : void        |
-          | ~ findById_whenFound_returnsOrder() : void |
-          +--------------------------------------------+
-                                 |
-               +-----------------+-----------------+
-               |                                   |
-             tests                           arranges with
-               |                                   |
-               v                                   v
-+----------------------------+      +----------------------------+
-|      OrderRespository      |      |     TestEntityManager      |
-+----------------------------+      +----------------------------+
-| + findAll() : List<Order>  |      | + persistAndFlush(entity)  |
-+----------------------------+      +----------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/repositories/OrderRepositoryTest.java`**
-
-```java
-package com.example.FakeCommerce.repositories;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.util.List;
-import java.util.Optional;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
-import org.springframework.context.annotation.Import;
-
-import com.example.FakeCommerce.config.TestJpaConfig;
-import com.example.FakeCommerce.schema.Order;
-import com.example.FakeCommerce.schema.OrderStatus;
-
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
-@Import(TestJpaConfig.class)
-public class OrderRepositoryTest {
-
-    @Autowired
-    private TestEntityManager testEntityManager;
-
-    @Autowired
-    private OrderRespository orderRepository;
-
-    private Order order1;
-    private Order order2;
-
-    @BeforeEach
-    void setUp() {
-        order1 = Order.builder().status(OrderStatus.PENDING).build();
-        order2 = Order.builder().status(OrderStatus.SHIPPED).build();
-
-        testEntityManager.persistAndFlush(order1);
-        testEntityManager.persistAndFlush(order2);
-
-        testEntityManager.clear();
-    }
-
-    @Test
-    void findAll_returnsAllOrders() {
-        List<Order> result = orderRepository.findAll();
-
-        assertEquals(2, result.size());
-    }
-
-    @Test
-    void findById_whenFound_returnsOrder() {
-        Optional<Order> result = orderRepository.findById(order1.getId());
-
-        assertTrue(result.isPresent());
-        assertEquals(OrderStatus.PENDING, result.get().getStatus());
-    }
-
-    @Test
-    void findById_whenNotFound_returnsEmpty() {
-        Optional<Order> result = orderRepository.findById(999L);
-
-        assertFalse(result.isPresent());
-    }
-
-    @Test
-    void save_persistsOrder() {
-        Order newOrder = Order.builder().status(OrderStatus.DELIVERED).build();
-
-        Order saved = orderRepository.save(newOrder);
-
-        assertEquals(OrderStatus.DELIVERED, saved.getStatus());
-        assertTrue(saved.getId() > 0);
-    }
-
-    @Test
-    void delete_softDeletesOrder() {
-        orderRepository.deleteById(order1.getId());
-        testEntityManager.flush();
-        testEntityManager.clear();
-
-        Optional<Order> result = orderRepository.findById(order1.getId());
-
-        assertFalse(result.isPresent());
-    }
-}
-```
-
-```bat
-gradlew.bat test --tests "*OrderRepositoryTest" --rerun-tasks
-```
-
-**Expected** · 5 tests and zero failures.
-
-
-
-### 36 · OrderproductsRepository.java
-
-The single-order path uses findByOrderId. The list path loads matching lines in one batch.
-
-**Fix** · Fetch the product for one order or a batch of order IDs.
-
-```text
- +--------------------------------------------------------------+
- |                   OrderproductsRepository                    |
- +--------------------------------------------------------------+
- | + findLines(...) : List<OrderProducts>                       |
- | + findByOrderId(Long orderId) : List<OrderProducts>          |
- | + findByOrderWithProduct(Order order) : List<OrderProducts>  |
- +--------------------------------------------------------------+
-                                 |
-                +----------------+------------------+
-                |                                   |
-             extends                             manages
-                |                                   |
-                v                                   v
-+------------------------------+      +--------------------------+
-|        JpaRepository         |      |      OrderProducts       |
-+------------------------------+      +--------------------------+
-| + findById(id) : Optional<T> |      | - Order order            |
-+------------------------------+      | - Product product        |
-                                      +--------------------------+
-                                      | + getOrder() : Order     |
-                                      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/repositories/OrderproductsRepository.java`**
-
-```java
-package com.example.FakeCommerce.repositories;
-
-import java.util.List;
-
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-
-import com.example.FakeCommerce.schema.Order;
-import com.example.FakeCommerce.schema.OrderProducts;
-
-
-public interface OrderproductsRepository extends JpaRepository<OrderProducts, Long> {
-    
-    @Query("select line from OrderProducts line join fetch line.product where line.order.id in :ids")
-    List<OrderProducts> findLines(java.util.Collection<Long> ids);
-
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "product")
-    List<OrderProducts> findByOrderId(Long orderId);
-
-    @Query("SELECT op FROM OrderProducts op JOIN FETCH op.product WHERE op.order = :order")
-    List<OrderProducts> findByOrderWithProduct(Order order);
-    
-}
-```
-
-### 37 · OrderProductsRepositoryTest.java
-
-Persist a fixture and check how the OrderProducts mapping behaves after a database operation.
-
-```text
-  +----------------------------------------------------------+
-  |               OrderProductsRepositoryTest                |
-  +----------------------------------------------------------+
-  | - TestEntityManager testEntityManager                    |
-  | - OrderproductsRepository orderProductsRepository        |
-  | - Order order1                                           |
-  | - Order order2                                           |
-  | - Product product1                                       |
-  +----------------------------------------------------------+
-  | ~ findByOrderId_returnsMatchingOrderProducts() : void    |
-  | ~ findByOrderId_whenNoProducts_returnsEmptyList() : void |
-  +----------------------------------------------------------+
-                                |
-              +-----------------+----------------+
-              |                                  |
-            tests                          arranges with
-              |                                  |
-              v                                  v
-+--------------------------+      +----------------------------+
-| OrderproductsRepository  |      |     TestEntityManager      |
-+--------------------------+      +----------------------------+
-| + findLines(...)         |      | + persistAndFlush(entity)  |
-+--------------------------+      +----------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/repositories/OrderProductsRepositoryTest.java`**
-
-```java
-package com.example.FakeCommerce.repositories;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.util.List;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
-import org.springframework.context.annotation.Import;
-
-import com.example.FakeCommerce.config.TestJpaConfig;
-import com.example.FakeCommerce.schema.Category;
-import com.example.FakeCommerce.schema.Order;
-import com.example.FakeCommerce.schema.OrderProducts;
-import com.example.FakeCommerce.schema.OrderStatus;
-import com.example.FakeCommerce.schema.Product;
-
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
-@Import(TestJpaConfig.class)
-public class OrderProductsRepositoryTest {
-
-    @Autowired
-    private TestEntityManager testEntityManager;
-
-    @Autowired
-    private OrderproductsRepository orderProductsRepository;
-
-    private Order order1;
-    private Order order2;
-    private Product product1;
-    private Product product2;
-    private OrderProducts orderProduct1;
-    private OrderProducts orderProduct2;
-    private OrderProducts orderProduct3;
-
-    @BeforeEach
-    void setUp() {
-        Category category = Category.builder().name("Electronics").build();
-        testEntityManager.persistAndFlush(category);
-
-        product1 = Product.builder()
-            .title("Phone")
-            .description("A phone")
-            .price(BigDecimal.valueOf(999.00).setScale(2, RoundingMode.HALF_UP))
-            .rating(BigDecimal.valueOf(4.5).setScale(2, RoundingMode.HALF_UP))
-            .category(category)
-            .build();
-        product2 = Product.builder()
-            .title("Laptop")
-            .description("A laptop")
-            .price(BigDecimal.valueOf(1999.00).setScale(2, RoundingMode.HALF_UP))
-            .rating(BigDecimal.valueOf(4.0).setScale(2, RoundingMode.HALF_UP))
-            .category(category)
-            .build();
-
-        testEntityManager.persistAndFlush(product1);
-        testEntityManager.persistAndFlush(product2);
-
-        order1 = Order.builder().status(OrderStatus.PENDING).build();
-        order2 = Order.builder().status(OrderStatus.SHIPPED).build();
-
-        testEntityManager.persistAndFlush(order1);
-        testEntityManager.persistAndFlush(order2);
-
-        orderProduct1 = OrderProducts.builder()
-            .order(order1)
-            .product(product1)
-            .quantity(2)
-            .build();
-        orderProduct2 = OrderProducts.builder()
-            .order(order1)
-            .product(product2)
-            .quantity(1)
-            .build();
-        orderProduct3 = OrderProducts.builder()
-            .order(order2)
-            .product(product1)
-            .quantity(3)
-            .build();
-
-        testEntityManager.persistAndFlush(orderProduct1);
-        testEntityManager.persistAndFlush(orderProduct2);
-        testEntityManager.persistAndFlush(orderProduct3);
-
-        testEntityManager.clear();
-    }
-
-    @Test
-    void findByOrderId_returnsMatchingOrderProducts() {
-        List<OrderProducts> result = orderProductsRepository.findByOrderId(order1.getId());
-
-        assertEquals(2, result.size());
-        assertTrue(result.stream().allMatch(op -> op.getOrder().getId().equals(order1.getId())));
-    }
-
-    @Test
-    void findByOrderId_whenNoProducts_returnsEmptyList() {
-        Order emptyOrder = Order.builder().status(OrderStatus.CANCELLED).build();
-        testEntityManager.persistAndFlush(emptyOrder);
-        testEntityManager.clear();
-
-        List<OrderProducts> result = orderProductsRepository.findByOrderId(emptyOrder.getId());
-
-        assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void findByOrderWithProduct_returnsOrderProductsWithFetchedProduct() {
-        List<OrderProducts> result = orderProductsRepository.findByOrderWithProduct(order1);
-
-        assertEquals(2, result.size());
-        assertEquals("Phone", result.stream()
-            .filter(op -> op.getProduct().getId().equals(product1.getId()))
-            .findFirst().get().getProduct().getTitle());
-        assertEquals("Laptop", result.stream()
-            .filter(op -> op.getProduct().getId().equals(product2.getId()))
-            .findFirst().get().getProduct().getTitle());
-    }
-
-    @Test
-    void findByOrderWithProduct_whenNoProducts_returnsEmptyList() {
-        Order emptyOrder = Order.builder().status(OrderStatus.CANCELLED).build();
-        testEntityManager.persistAndFlush(emptyOrder);
-        testEntityManager.clear();
-
-        List<OrderProducts> result = orderProductsRepository.findByOrderWithProduct(emptyOrder);
-
-        assertTrue(result.isEmpty());
-    }
-}
-```
-
-```bat
-gradlew.bat test --tests "*OrderProductsRepositoryTest" --rerun-tasks
-```
-
-**Expected** · 4 tests and zero failures.
-
-
-
-
-### Define the incoming requests
-
-### 38 · OrderItemRequestDto.java
-
-A single line carries a product ID and quantity.
-
-```text
-+----------------------------+
-|    OrderItemRequestDto     |
-+----------------------------+
-| - Long productId           |
-| - Integer quantity         |
-+----------------------------+
-| + getProductId() : Long    |
-| + getQuantity() : Integer  |
-+----------------------------+
-              |
-     productId identifies
-              |
-              v
- +--------------------------+
- |         Product          |
- +--------------------------+
- | - String title           |
- | - BigDecimal price       |
- +--------------------------+
- | + getTitle() : String    |
- +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/OrderItemRequestDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class OrderItemRequestDto {
-
-    private Long productId;
-
-    private Integer quantity;
-    
-}
-```
-
-### 39 · CreateOrderRequestDTO.java
-
-Collect the lines in orderItems.
-
-```text
-+------------------------------------------------+
-|             CreateOrderRequestDTO              |
-+------------------------------------------------+
-| - List<OrderItemRequestDto> orderItems         |
-+------------------------------------------------+
-| + getOrderItems() : List<OrderItemRequestDto>  |
-+------------------------------------------------+
-                        |
-                  contains 0..*
-                        |
-                        v
-           +--------------------------+
-           |   OrderItemRequestDto    |
-           +--------------------------+
-           | - Long productId         |
-           | - Integer quantity       |
-           +--------------------------+
-           | + getProductId() : Long  |
-           +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/CreateOrderRequestDTO.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import java.util.List;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class CreateOrderRequestDTO {
-
-    private List<OrderItemRequestDto> orderItems;
-    
-}
-```
-
-### 40 · OrderItemAction.java
-
-Choose one update operation per product in this example.
-
-```text
-+--------------------------------+
-|        OrderItemAction         |
-+--------------------------------+
-| ADD                            |
-| REMOVE                         |
-| INCREMENT                      |
-| DECREMENT                      |
-+--------------------------------+
-| + values() : OrderItemAction[] |
-+--------------------------------+
-                |
-             used by
-                |
-                v
-   +--------------------------+
-   |    OrderItemActionDto    |
-   +--------------------------+
-   | - Long productId         |
-   | - Integer quantity       |
-   +--------------------------+
-   | + getProductId() : Long  |
-   +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/OrderItemAction.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-public enum OrderItemAction {
-    ADD,
-    REMOVE,
-    INCREMENT,
-    DECREMENT
-}
-```
-
-### 41 · OrderItemActionDto.java
-
-Associate the operation with a product. ADD can specify quantity.
-
-```text
-                +----------------------------------+
-                |        OrderItemActionDto        |
-                +----------------------------------+
-                | - Long productId                 |
-                | - Integer quantity               |
-                | - OrderItemAction action         |
-                +----------------------------------+
-                | + getProductId() : Long          |
-                | + getQuantity() : Integer        |
-                | + getAction() : OrderItemAction  |
-                +----------------------------------+
-                                  |
-                 +----------------+-------------------+
-                 |                                    |
-              action                        productId identifies
-                 |                                    |
-                 v                                    v
-+--------------------------------+      +--------------------------+
-|        OrderItemAction         |      |         Product          |
-+--------------------------------+      +--------------------------+
-| ADD                            |      | - String title           |
-| REMOVE                         |      | - BigDecimal price       |
-+--------------------------------+      +--------------------------+
-| + values() : OrderItemAction[] |      | + getTitle() : String    |
-+--------------------------------+      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/OrderItemActionDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class OrderItemActionDto {
-    
-    private Long productId;
-
-    private Integer quantity;
-
-    private OrderItemAction action;
-}
-```
-
-### 42 · UpdateOrderRequestDto.java
-
-Allow an order status change, line changes or both.
-
-```text
-        +----------------------------------------------+
-        |            UpdateOrderRequestDto             |
-        +----------------------------------------------+
-        | - OrderStatus status                         |
-        | - List<OrderItemActionDto> orderItems        |
-        +----------------------------------------------+
-        | + getStatus() : OrderStatus                  |
-        | + getOrderItems() : List<OrderItemActionDto> |
-        +----------------------------------------------+
-                                |
-               +----------------+-----------------+
-               |                                  |
-        optional status                     contains 0..*
-               |                                  |
-               v                                  v
-+----------------------------+      +--------------------------+
-|        OrderStatus         |      |    OrderItemActionDto    |
-+----------------------------+      +--------------------------+
-| PENDING                    |      | - Long productId         |
-| SHIPPED                    |      | - Integer quantity       |
-+----------------------------+      +--------------------------+
-| + values() : OrderStatus[] |      | + getProductId() : Long  |
-+----------------------------+      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/UpdateOrderRequestDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import java.util.List;
-
-import com.example.FakeCommerce.schema.OrderStatus;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class UpdateOrderRequestDto {
-
-    private OrderStatus status;
-
-    private List<OrderItemActionDto> orderItems;
-
-
-    
-}
-```
-
-### Return the order and its calculated total
-
-### 43 · OrderItemResponseDto.java
-
-Return product fields, quantity and subtotal.
-
-```text
-             +----------------------------------+
-             |       OrderItemResponseDto       |
-             +----------------------------------+
-             | - Long productId                 |
-             | - String productName             |
-             | - BigDecimal productPrice        |
-             | - String productImage            |
-             | - Integer quantity               |
-             | - BigDecimal subTotal            |
-             +----------------------------------+
-             | + getProductId() : Long          |
-             | + getProductName() : String      |
-             | + getProductPrice() : BigDecimal |
-             +----------------------------------+
-                               |
-              +----------------+----------------+
-              |                                 |
-        quantity from                      price from
-              |                                 |
-              v                                 v
-+--------------------------+      +--------------------------+
-|      OrderProducts       |      |         Product          |
-+--------------------------+      +--------------------------+
-| - Order order            |      | - String title           |
-| - Product product        |      | - BigDecimal price       |
-+--------------------------+      +--------------------------+
-| + getOrder() : Order     |      | + getTitle() : String    |
-+--------------------------+      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/OrderItemResponseDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-import java.math.BigDecimal;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class OrderItemResponseDto {
-    
-    private Long productId;
-
-    private String productName;
-
-    private BigDecimal productPrice;
-    
-    private String productImage;
-
-    private Integer quantity;
-
-    private BigDecimal subTotal;
-}
-```
-
-### 44 · GetOrderResponseDto.java
-
-Return the header with its mapped lines.
-
-```text
-         +--------------------------------------------+
-         |            GetOrderResponseDto             |
-         +--------------------------------------------+
-         | - Long id                                  |
-         | - OrderStatus status                       |
-         | - List<OrderItemResponseDto> items         |
-         | - LocalDateTime createdAt                  |
-         | - LocalDateTime updatedAt                  |
-         +--------------------------------------------+
-         | + getId() : Long                           |
-         | + getStatus() : OrderStatus                |
-         | + getItems() : List<OrderItemResponseDto>  |
-         +--------------------------------------------+
-                                |
-               +----------------+-----------------+
-               |                                  |
-            status                          contains 0..*
-               |                                  |
-               v                                  v
-+----------------------------+      +--------------------------+
-|        OrderStatus         |      |   OrderItemResponseDto   |
-+----------------------------+      +--------------------------+
-| PENDING                    |      | - Long productId         |
-| SHIPPED                    |      | - String productName     |
-+----------------------------+      +--------------------------+
-| + values() : OrderStatus[] |      | + getProductId() : Long  |
-+----------------------------+      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/GetOrderResponseDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import java.time.LocalDateTime;
-import java.util.List;
-
-import com.example.FakeCommerce.schema.OrderStatus;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class GetOrderResponseDto {
-    
-
-    private Long id;
-
-    private OrderStatus status;
-
-    private List<OrderItemResponseDto> items;
-
-    private LocalDateTime createdAt;
-
-    private LocalDateTime updatedAt;
-}
-```
-
-### 45 · GetOrderSummaryResponseDto.java
-
-Add totalItems and totalPrice to the summary.
-
-```text
-         +--------------------------------------------+
-         |         GetOrderSummaryResponseDto         |
-         +--------------------------------------------+
-         | - Long id                                  |
-         | - OrderStatus status                       |
-         | - List<OrderItemResponseDto> items         |
-         | - Integer totalItems                       |
-         | - BigDecimal totalPrice                    |
-         | - LocalDateTime createdAt                  |
-         | - LocalDateTime updatedAt                  |
-         +--------------------------------------------+
-         | + getId() : Long                           |
-         | + getStatus() : OrderStatus                |
-         | + getItems() : List<OrderItemResponseDto>  |
-         +--------------------------------------------+
-                                |
-               +----------------+-----------------+
-               |                                  |
-            status                          contains 0..*
-               |                                  |
-               v                                  v
-+----------------------------+      +--------------------------+
-|        OrderStatus         |      |   OrderItemResponseDto   |
-+----------------------------+      +--------------------------+
-| PENDING                    |      | - Long productId         |
-| SHIPPED                    |      | - String productName     |
-+----------------------------+      +--------------------------+
-| + values() : OrderStatus[] |      | + getProductId() : Long  |
-+----------------------------+      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/GetOrderSummaryResponseDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import java.util.List;
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
-
-import com.example.FakeCommerce.schema.OrderStatus;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class GetOrderSummaryResponseDto {
-    
-    private Long id;
-
-    private OrderStatus status;
-
-    private List<OrderItemResponseDto> items;
-
-    private Integer totalItems;
-
-    private BigDecimal totalPrice;
-
-    private LocalDateTime createdAt;
-
-    private LocalDateTime updatedAt;
-}
-```
-
-### 46 · OrderAdapter.java
-
-Turn the join rows into line DTOs. Read product fields from the fetched associations.
-
-**Fix** · Group the fetched lines by order ID. This avoids one repository call per order.
-
-```text
-+------------------------------------------------------------------+
-|                           OrderAdapter                           |
-+------------------------------------------------------------------+
-| - OrderproductsRepository orderproductsRepository                |
-+------------------------------------------------------------------+
-| + mapToGetOrderResponseDtoList(...) : List<GetOrderResponseDto>  |
-| + mapToGetOrderResponseDto(Order order) : GetOrderResponseDto    |
-| - build(...) : GetOrderResponseDto                               |
-| + mapToOrderItemResponseDto(...) : List<OrderItemResponseDto>    |
-+------------------------------------------------------------------+
-                                  |
-              +-------------------+-------------------+
-              |                                       |
-           queries                                 builds
-              |                                       |
-              v                                       v
-+--------------------------+            +--------------------------+
-| OrderproductsRepository  |            |   GetOrderResponseDto    |
-+--------------------------+            +--------------------------+
-| + findLines(...)         |            | - Long id                |
-+--------------------------+            | - OrderStatus status     |
-                                        +--------------------------+
-                                        | + getId() : Long         |
-                                        +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/adapters/OrderAdapter.java`**
-
-```java
-package com.example.FakeCommerce.adapters;
-
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.stream.Collectors;
-
-import org.springframework.stereotype.Component;
-
-import com.example.FakeCommerce.dtos.GetOrderResponseDto;
-import com.example.FakeCommerce.dtos.OrderItemResponseDto;
-import com.example.FakeCommerce.repositories.OrderproductsRepository;
-import com.example.FakeCommerce.schema.Order;
-import com.example.FakeCommerce.schema.OrderProducts;
-
-import lombok.RequiredArgsConstructor;
-
-
-@Component
-@RequiredArgsConstructor
-public class OrderAdapter { 
-    // TODO(https://github.com/singhsanket143/FakeCommerceSpring/issues/1): try to implement this using mapstruct
-    
-    private final OrderproductsRepository orderproductsRepository;
-
-    public List<GetOrderResponseDto> mapToGetOrderResponseDtoList(List<Order> orders) {
-        if (orders.isEmpty()) return List.of();
-
-        List<Long> ids = orders.stream().map(Order::getId).toList();
-        var grouped = orderproductsRepository.findLines(ids).stream()
-                .collect(Collectors.groupingBy(line -> line.getOrder().getId()));
-
-        return orders.stream()
-                .map(order -> build(order, grouped.getOrDefault(order.getId(), List.of())))
-                .toList();
-    }
-
-    public GetOrderResponseDto mapToGetOrderResponseDto(Order order) {
-
-        List<OrderProducts> orderProducts = orderproductsRepository.findByOrderId(order.getId());
-        return build(order, orderProducts);
-    }
-
-    private GetOrderResponseDto build(Order order, List<OrderProducts> orderProducts) {
-        List<OrderItemResponseDto> items = mapToOrderItemResponseDto(orderProducts);
-        
-        return GetOrderResponseDto.builder()
-            .id(order.getId())
-            .status(order.getStatus())
-            .createdAt(order.getCreatedAt())
-            .updatedAt(order.getUpdatedAt())
-            .items(items)
-            .build();
-
-    }
-
-    public List<OrderItemResponseDto> mapToOrderItemResponseDto(List<OrderProducts> orderProducts) {
-        return orderProducts.stream()
-            .map(op -> OrderItemResponseDto.builder()
-                .productId(op.getProduct().getId())
-                .quantity(op.getQuantity())
-                .productName(op.getProduct().getTitle())
-                .productPrice(op.getProduct().getPrice())
-                .productImage(op.getProduct().getImage())
-                .subTotal(op.getProduct().getPrice().multiply(BigDecimal.valueOf(op.getQuantity())))
-                .build())
-            .collect(Collectors.toList());
-    }
-}
-```
-
-### Connect the transaction to HTTP
 
 ```text
 createOrder
@@ -5128,676 +4985,7 @@ gradlew.bat test --tests "*OrderServiceTest" --rerun-tasks
 
 **Expected** · 24 tests and zero failures.
 
-
-
-### 49 · OrderController.java
-
-POST creates an order. PUT accepts changes. GET /{id}/summary calculates totals.
-
-```text
-         +--------------------------------------------------------+
-         |                    OrderController                     |
-         +--------------------------------------------------------+
-         | - OrderService orderService                            |
-         +--------------------------------------------------------+
-         | + getAllOrders(...) : ResponseEntity<...>              |
-         | + createOrder(...) : ResponseEntity<...>               |
-         | + deleteOrder(...) : ResponseEntity<ApiResponse<Void>> |
-         | + getOrderById(...) : ResponseEntity<...>              |
-         | + updateOrder(...) : ResponseEntity<...>               |
-         | + getOrderSummary(...) : ResponseEntity<...>           |
-         +--------------------------------------------------------+
-                                      |
-                 +--------------------+-------------------+
-                 |                                        |
-           delegates to                               wraps in
-                 |                                        |
-                 v                                        v
-+--------------------------------+      +----------------------------------+
-|          OrderService          |      |           ApiResponse            |
-+--------------------------------+      +----------------------------------+
-| - OrderAdapter orderAdapter    |      | - boolean success                |
-+--------------------------------+      | - String message                 |
-| + deleteOrder(Long id) : void  |      +----------------------------------+
-+--------------------------------+      | + success(...) : ApiResponse<T>  |
-                                        +----------------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/controllers/OrderController.java`**
-
-```java
-package com.example.FakeCommerce.controllers;
-
-import java.util.List;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import com.example.FakeCommerce.dtos.CreateOrderRequestDTO;
-import com.example.FakeCommerce.dtos.GetOrderResponseDto;
-import com.example.FakeCommerce.dtos.GetOrderSummaryResponseDto;
-import com.example.FakeCommerce.dtos.UpdateOrderRequestDto;
-import com.example.FakeCommerce.services.OrderService;
-import com.example.FakeCommerce.utils.ApiResponse;
-
-import lombok.RequiredArgsConstructor;
-
-@RestController
-@RequestMapping("/api/v1/orders")
-@RequiredArgsConstructor
-public class OrderController {
-
-    private final OrderService orderService;
-
-    @GetMapping
-    public ResponseEntity<ApiResponse<List<GetOrderResponseDto>>> getAllOrders() {
-        List<GetOrderResponseDto> orders = orderService.getAllOrders();
-
-        return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(orders, "Orders fetched successfully"));
-    }
-
-    @PostMapping
-    public ResponseEntity<ApiResponse<GetOrderResponseDto>> createOrder(@RequestBody CreateOrderRequestDTO createOrderRequestDTO) {
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(
-                    ApiResponse.success(
-                        orderService.createOrder(createOrderRequestDTO), 
-                        "Order created successfully")
-                    );
-    }
-
-    @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteOrder(@PathVariable Long id) {
-        orderService.deleteOrder(id);
-
-        return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(null, "Order deleted successfully"));
-    }
-
-    @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<GetOrderResponseDto>> getOrderById(@PathVariable Long id) {
-        GetOrderResponseDto order = orderService.getOrderById(id);
-
-        return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(order, "Order fetched successfully"));
-    }
-
-
-    @PutMapping("/{id}")
-    public ResponseEntity<ApiResponse<GetOrderResponseDto>> updateOrder(@PathVariable Long id, @RequestBody UpdateOrderRequestDto updateOrderRequestDto) {
-        return ResponseEntity
-               .status(HttpStatus.OK)
-               .body(
-                    ApiResponse.success(orderService.updateOrder(id, updateOrderRequestDto), 
-                    "Order updated successfully")
-               );
-    }
-
-    @GetMapping("/{id}/summary")
-    public ResponseEntity<ApiResponse<GetOrderSummaryResponseDto>> getOrderSummary(@PathVariable Long id) {
-        return ResponseEntity
-               .status(HttpStatus.OK)
-               .body(
-                    ApiResponse.success(orderService.getOrderSummary(id), 
-                    "Order summary fetched successfully")
-               );
-    }
-
-}
-```
-
-
-
-### Run the API
-
-**CMD 1**
-
-```bat
-gradlew.bat bootRun
-```
-
-**CMD 2**
-
-```bat
-set "API=http://127.0.0.1:8080/api/v1"
-```
-
-
-
-```bat
-curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":2},{\"productId\":%MOUSE%,\"quantity\":1}]}"
-```
-
-
-
-```bat
-set /p "OID=Enter order ID: "
-curl.exe -i "%API%/orders/%OID%/summary"
-docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT product_id,quantity FROM order_products WHERE order_id=%OID% AND deleted_at IS NULL"
-```
-
-**Expected** · PENDING, 3 units, 280.00.
-
-**INCREMENT → 400.00**
-
-```bat
-curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"INCREMENT\",\"quantity\":1}]}"
-curl.exe -i "%API%/orders/%OID%/summary"
-```
-
-
-
-**DECREMENT → 280.00**
-
-```bat
-curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"DECREMENT\",\"quantity\":1}]}"
-curl.exe -i "%API%/orders/%OID%/summary"
-```
-
-
-
-**REMOVE → 240.00**
-
-```bat
-curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%MOUSE%,\"action\":\"REMOVE\",\"quantity\":0}]}"
-curl.exe -i "%API%/orders/%OID%/summary"
-```
-
-
-
-**ADD → 320.00**
-
-```bat
-curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%MOUSE%,\"action\":\"ADD\",\"quantity\":2}]}"
-curl.exe -i "%API%/orders/%OID%/summary"
-```
-
-
-
-```bat
-curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"status\":\"SHIPPED\"}"
-curl.exe -i "%API%/orders/%OID%/summary"
-```
-
-### Check rollback and N+1
-
-```bat
-docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT COUNT(*) FROM orders"
-curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":-1,\"quantity\":1}]}"
-docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT COUNT(*) FROM orders"
-curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":1}]}"
-curl.exe -i "%API%/orders"
-```
-
-
-
-- [ ] **Step 6 passed** · SHIPPED, 4 units, 320.00. The failed POST returns 404 with no row count change. For the last GET, look for one header query and one batch query.
-
-## Step 7 Reviews
-
-```text
-Review.order_id   ----> Order.id   = OID
-Review.product_id ----> Product.id = KEY
-Review.rating     ----> 4.5
-```
-
-### 50 · Review.java
-
-Two foreign keys enforce that both parents exist. They do not prove the product belongs to the order.
-
-**Fix** · Map comment to TEXT as declared in V3.
-
-```text
-                   +--------------------------+
-                   |          Review          |
-                   +--------------------------+
-                   | - String comment         |
-                   | - Order order            |
-                   | - Product product        |
-                   | - BigDecimal rating      |
-                   +--------------------------+
-                   | + getOrder() : Order     |
-                   | + getProduct() : Product |
-                   +--------------------------+
-                                 |
-              +------------------+----------------+
-              |                                   |
-          reviews 1                          refers to 1
-              |                                   |
-              v                                   v
-+--------------------------+      +------------------------------+
-|         Product          |      |            Order             |
-+--------------------------+      +------------------------------+
-| - String title           |      | - OrderStatus status         |
-| - BigDecimal price       |      +------------------------------+
-+--------------------------+      | + getStatus() : OrderStatus  |
-| + getTitle() : String    |      +------------------------------+
-+--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/schema/Review.java`**
-
-```java
-package com.example.FakeCommerce.schema;
-
-import java.math.BigDecimal;
-
-
-import org.hibernate.annotations.SQLDelete;
-import org.hibernate.annotations.SQLRestriction;
-
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-@Entity
-@Table(name = "reviews")
-@SQLDelete(sql = "UPDATE reviews SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?")
-@SQLRestriction("deleted_at IS NULL")
-public class Review extends BaseEntity {
-
-    @Column(columnDefinition = "TEXT")
-    private String comment;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id", nullable = false)
-    private Order order;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
-
-    @Column(nullable = false)
-    private BigDecimal rating;
-
-}
-```
-
-### 51 · ReviewRepository.java
-
-Filter by either parent ID.
-
-```text
-       +--------------------------------------------------+
-       |                 ReviewRepository                 |
-       +--------------------------------------------------+
-       | + findByProductId(Long productId) : List<Review> |
-       | + findByOrderId(Long orderId) : List<Review>     |
-       +--------------------------------------------------+
-                                 |
-                +----------------+------------------+
-                |                                   |
-             extends                             manages
-                |                                   |
-                v                                   v
-+------------------------------+      +--------------------------+
-|        JpaRepository         |      |          Review          |
-+------------------------------+      +--------------------------+
-| + findById(id) : Optional<T> |      | - String comment         |
-+------------------------------+      | - Order order            |
-                                      +--------------------------+
-                                      | + getOrder() : Order     |
-                                      +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/repositories/ReviewRepository.java`**
-
-```java
-package com.example.FakeCommerce.repositories;
-
-import java.util.List;
-
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
-
-import com.example.FakeCommerce.schema.Review;
-
-@Repository
-public interface ReviewRepository extends JpaRepository<Review, Long> {
-
-    List<Review> findByProductId(Long productId);
-
-    List<Review> findByOrderId(Long orderId);
-}
-```
-
-### 52 · ReviewRepositoryTest.java
-
-Persist a fixture and check how the Review mapping behaves after a database operation.
-
-```text
- +------------------------------------------------------------+
- |                    ReviewRepositoryTest                    |
- +------------------------------------------------------------+
- | - TestEntityManager testEntityManager                      |
- | - ReviewRepository reviewRepository                        |
- | - Product product1                                         |
- | - Product product2                                         |
- | - Order order1                                             |
- +------------------------------------------------------------+
- | ~ findByProductId_returnsMatchingReviews() : void          |
- | ~ findByProductId_whenNoReviews_returnsEmptyList() : void  |
- +------------------------------------------------------------+
-                                |
-              +-----------------+----------------+
-              |                                  |
-            tests                          arranges with
-              |                                  |
-              v                                  v
-+--------------------------+      +----------------------------+
-|     ReviewRepository     |      |     TestEntityManager      |
-+--------------------------+      +----------------------------+
-| + findByProductId(...)   |      | + persistAndFlush(entity)  |
-+--------------------------+      +----------------------------+
-```
-
-**`src/test/java/com/example/FakeCommerce/repositories/ReviewRepositoryTest.java`**
-
-```java
-package com.example.FakeCommerce.repositories;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.util.List;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
-import org.springframework.context.annotation.Import;
-
-import com.example.FakeCommerce.config.TestJpaConfig;
-import com.example.FakeCommerce.schema.Category;
-import com.example.FakeCommerce.schema.Order;
-import com.example.FakeCommerce.schema.OrderStatus;
-import com.example.FakeCommerce.schema.Product;
-import com.example.FakeCommerce.schema.Review;
-
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
-@Import(TestJpaConfig.class)
-public class ReviewRepositoryTest {
-
-    @Autowired
-    private TestEntityManager testEntityManager;
-
-    @Autowired
-    private ReviewRepository reviewRepository;
-
-    private Product product1;
-    private Product product2;
-    private Order order1;
-    private Order order2;
-    private Review review1;
-    private Review review2;
-    private Review review3;
-
-    @BeforeEach
-    void setUp() {
-        Category category = Category.builder().name("Electronics").build();
-        testEntityManager.persistAndFlush(category);
-
-        product1 = Product.builder()
-            .title("Phone")
-            .description("A phone")
-            .price(BigDecimal.valueOf(999.00).setScale(2, RoundingMode.HALF_UP))
-            .rating(BigDecimal.valueOf(4.5).setScale(2, RoundingMode.HALF_UP))
-            .category(category)
-            .build();
-        product2 = Product.builder()
-            .title("Laptop")
-            .description("A laptop")
-            .price(BigDecimal.valueOf(1999.00).setScale(2, RoundingMode.HALF_UP))
-            .rating(BigDecimal.valueOf(4.0).setScale(2, RoundingMode.HALF_UP))
-            .category(category)
-            .build();
-
-        testEntityManager.persistAndFlush(product1);
-        testEntityManager.persistAndFlush(product2);
-
-        order1 = Order.builder().status(OrderStatus.DELIVERED).build();
-        order2 = Order.builder().status(OrderStatus.DELIVERED).build();
-
-        testEntityManager.persistAndFlush(order1);
-        testEntityManager.persistAndFlush(order2);
-
-        review1 = Review.builder()
-            .comment("Great phone!")
-            .rating(BigDecimal.valueOf(5.0).setScale(2, RoundingMode.HALF_UP))
-            .product(product1)
-            .order(order1)
-            .build();
-        review2 = Review.builder()
-            .comment("Decent phone")
-            .rating(BigDecimal.valueOf(3.0).setScale(2, RoundingMode.HALF_UP))
-            .product(product1)
-            .order(order2)
-            .build();
-        review3 = Review.builder()
-            .comment("Amazing laptop")
-            .rating(BigDecimal.valueOf(4.5).setScale(2, RoundingMode.HALF_UP))
-            .product(product2)
-            .order(order1)
-            .build();
-
-        testEntityManager.persistAndFlush(review1);
-        testEntityManager.persistAndFlush(review2);
-        testEntityManager.persistAndFlush(review3);
-
-        testEntityManager.clear();
-    }
-
-    @Test
-    void findByProductId_returnsMatchingReviews() {
-        List<Review> result = reviewRepository.findByProductId(product1.getId());
-
-        assertEquals(2, result.size());
-        assertTrue(result.stream().allMatch(r -> r.getProduct().getId().equals(product1.getId())));
-    }
-
-    @Test
-    void findByProductId_whenNoReviews_returnsEmptyList() {
-        Category category = Category.builder().name("Books").build();
-        testEntityManager.persistAndFlush(category);
-
-        Product productWithNoReviews = Product.builder()
-            .title("Book")
-            .description("A book")
-            .price(BigDecimal.valueOf(19.99).setScale(2, RoundingMode.HALF_UP))
-            .rating(BigDecimal.valueOf(0.0).setScale(2, RoundingMode.HALF_UP))
-            .category(category)
-            .build();
-        testEntityManager.persistAndFlush(productWithNoReviews);
-        testEntityManager.clear();
-
-        List<Review> result = reviewRepository.findByProductId(productWithNoReviews.getId());
-
-        assertTrue(result.isEmpty());
-    }
-
-    @Test
-    void findByOrderId_returnsMatchingReviews() {
-        List<Review> result = reviewRepository.findByOrderId(order1.getId());
-
-        assertEquals(2, result.size());
-        assertTrue(result.stream().allMatch(r -> r.getOrder().getId().equals(order1.getId())));
-    }
-
-    @Test
-    void findByOrderId_whenNoReviews_returnsEmptyList() {
-        Order orderWithNoReviews = Order.builder().status(OrderStatus.PENDING).build();
-        testEntityManager.persistAndFlush(orderWithNoReviews);
-        testEntityManager.clear();
-
-        List<Review> result = reviewRepository.findByOrderId(orderWithNoReviews.getId());
-
-        assertTrue(result.isEmpty());
-    }
-}
-```
-
-```bat
-gradlew.bat test --tests "*ReviewRepositoryTest" --rerun-tasks
-```
-
-**Expected** · 4 tests and zero failures.
-
-
-
-### 53 · GetReviewResponseDto.java
-
-Return IDs instead of nested objects.
-
-```text
-                    +----------------------------+
-                    |    GetReviewResponseDto    |
-                    +----------------------------+
-                    | - Long id                  |
-                    | - Long productId           |
-                    | - Long orderId             |
-                    | - BigDecimal rating        |
-                    | - String comment           |
-                    | - LocalDateTime createdAt  |
-                    +----------------------------+
-                    | + getId() : Long           |
-                    | + getProductId() : Long    |
-                    | + getOrderId() : Long      |
-                    +----------------------------+
-                                   |
-              +--------------------+----------------+
-              |                                     |
-         mapped from                           created by
-              |                                     |
-              v                                     v
-+--------------------------+      +----------------------------------+
-|          Review          |      |          ReviewAdapter           |
-+--------------------------+      +----------------------------------+
-| - String comment         |      | + mapToGetReviewResponseDto(...) |
-| - Order order            |      +----------------------------------+
-+--------------------------+
-| + getOrder() : Order     |
-+--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/dtos/GetReviewResponseDto.java`**
-
-```java
-package com.example.FakeCommerce.dtos;
-
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Builder
-public class GetReviewResponseDto {
-
-    private Long id;
-
-    private Long productId;
-
-    private Long orderId;
-
-    private BigDecimal rating;
-
-    private String comment;
-
-    private LocalDateTime createdAt;
-}
-```
-
-### 54 · ReviewAdapter.java
-
-Read the IDs from the two associations.
-
-```text
-+--------------------------------------------------------------------+
-|                           ReviewAdapter                            |
-+--------------------------------------------------------------------+
-| + mapToGetReviewResponseDtoList(...) : List<GetReviewResponseDto>  |
-| + mapToGetReviewResponseDto(Review review) : GetReviewResponseDto  |
-+--------------------------------------------------------------------+
-                                   |
-              +--------------------+--------------------+
-              |                                         |
-            reads                                    builds
-              |                                         |
-              v                                         v
-+--------------------------+              +--------------------------+
-|          Review          |              |   GetReviewResponseDto   |
-+--------------------------+              +--------------------------+
-| - String comment         |              | - Long id                |
-| - Order order            |              | - Long productId         |
-+--------------------------+              +--------------------------+
-| + getOrder() : Order     |              | + getId() : Long         |
-+--------------------------+              +--------------------------+
-```
-
-**`src/main/java/com/example/FakeCommerce/adapters/ReviewAdapter.java`**
-
-```java
-package com.example.FakeCommerce.adapters;
-
-import java.util.List;
-import java.util.stream.Collectors;
-
-import org.springframework.stereotype.Component;
-
-import com.example.FakeCommerce.dtos.GetReviewResponseDto;
-import com.example.FakeCommerce.schema.Review;
-
-@Component
-public class ReviewAdapter {
-
-    public List<GetReviewResponseDto> mapToGetReviewResponseDtoList(List<Review> reviews) {
-        return reviews.stream()
-                .map(this::mapToGetReviewResponseDto)
-                .collect(Collectors.toList());
-    }
-
-    public GetReviewResponseDto mapToGetReviewResponseDto(Review review) {
-        return GetReviewResponseDto.builder()
-                .id(review.getId())
-                .productId(review.getProduct().getId())
-                .orderId(review.getOrder().getId())
-                .rating(review.getRating())
-                .comment(review.getComment())
-                .createdAt(review.getCreatedAt())
-                .build();
-    }
-}
-```
-
-### 55 · ReviewService.java
+### 49 · ReviewService.java
 
 Map read results. The course create method saves the incoming entity directly.
 
@@ -5882,7 +5070,7 @@ public class ReviewService {
 }
 ```
 
-### 56 · ReviewServiceTest.java
+### 50 · ReviewServiceTest.java
 
 Check the two filtered review paths.
 
@@ -6197,7 +5385,573 @@ gradlew.bat test --tests "*ReviewServiceTest" --rerun-tasks
 
 **Expected** · 11 tests and zero failures.
 
+```bat
+gradlew.bat test --tests "*ServiceTest" --rerun-tasks
+```
 
+- [ ] **Check** · 56 service tests pass. The collaborators are mocked.  
+Next → [9 Controllers](#step-9-controllers)
+
+## Step 9 Controllers
+
+### Map failures to HTTP responses
+
+### 51 · GlobalExceptionHandler.java
+
+Convert exceptions into HTTP responses in one place. A nonnumeric ID and an absent numeric ID follow different branches.
+
+```text
+   +----------------------------------------------------------------------+
+   |                        GlobalExceptionHandler                        |
+   +----------------------------------------------------------------------+
+   | + handleResourceNotFoundException(...) : ResponseEntity<...>         |
+   | + handleResourceDeletionException(...) : ResponseEntity<...>         |
+   | + handleBadRequestException(...) : ResponseEntity<ApiResponse<Void>> |
+   | + handleMethodArgumentTypeMismatch(...) : ResponseEntity<...>        |
+   | + handleAllGeneralExceptions(...) : ResponseEntity<...>              |
+   +----------------------------------------------------------------------+
+                                       |
+                  +--------------------+--------------------+
+                  |                                         |
+            handles e.g.                             wraps errors in
+                  |                                         |
+                  v                                         v
++----------------------------------+      +----------------------------------+
+|    ResourceNotFoundException     |      |           ApiResponse            |
++----------------------------------+      +----------------------------------+
+| + ResourceNotFoundException(...) |      | - boolean success                |
++----------------------------------+      | - String message                 |
+                                          +----------------------------------+
+                                          | + success(...) : ApiResponse<T>  |
+                                          +----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/exceptions/GlobalExceptionHandler.java`**
+
+```java
+package com.example.FakeCommerce.exceptions;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+import com.example.FakeCommerce.utils.ApiResponse;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleResourceNotFoundException(ResourceNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiResponse.error(ex.getMessage(), "Resource not found"));
+    }
+
+    @ExceptionHandler(ResourceDeletionException.class)
+    public ResponseEntity<ApiResponse<Void>> handleResourceDeletionException(ResourceDeletionException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(ex.getMessage(), "Delete operation failed"));
+    }
+
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBadRequestException(BadRequestException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(ex.getMessage(), "Bad request"));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodArgumentTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        String message = "Invalid value '" + ex.getValue() + "' for parameter '" + ex.getName()
+                + "'. Expected type: " + ex.getRequiredType().getSimpleName();
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(message, "Invalid request parameter"));
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiResponse<Void>> handleAllGeneralExceptions(Exception ex) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(ApiResponse.error("Something went wrong", "Internal server error"));
+    }
+
+}
+```
+
+### 52 · ErrorMappingTest.java
+
+**Added test** · Call the handler directly. Verify both the HTTP code and error body.
+
+```text
+       +----------------------------+
+       |      ErrorMappingTest      |
+       +----------------------------+
+                     |
+                  verifies
+                     v
+       +----------------------------+
+       |   GlobalExceptionHandler   |
+       +----------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/ErrorMappingTest.java`**
+
+```java
+package com.example.FakeCommerce;
+
+import org.junit.jupiter.api.Test;
+import com.example.FakeCommerce.exceptions.GlobalExceptionHandler;
+import com.example.FakeCommerce.exceptions.ResourceNotFoundException;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ErrorMappingTest {
+    @Test
+    void missingResourceReturns404() {
+        var handler = new GlobalExceptionHandler();
+        var result = handler.handleResourceNotFoundException(
+                new ResourceNotFoundException("Missing category"));
+        assertEquals(404, result.getStatusCode().value());
+        var body = result.getBody();
+        assertNotNull(body);
+        assertFalse(body.isSuccess());
+        assertEquals("Missing category", body.getError());
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*ErrorMappingTest" --rerun-tasks
+```
+
+**Expected** · 1 test and zero failures.
+
+### Expose the four APIs
+
+| URL under `/api/v1` | Controller | Service |
+|---|---|---|
+| `/categories` | CategoryController | CategoryService |
+| `/products` | ProductController | ProductService |
+| `/orders` | OrderController | OrderService |
+| `/reviews` | ReviewController | ReviewService |
+
+### 53 · CategoryController.java
+
+Expose the POST and GET routes under /api/v1/categories.
+
+```text
+    +--------------------------------------------------------------------+
+    |                         CategoryController                         |
+    +--------------------------------------------------------------------+
+    | - CategoryService categoryService                                  |
+    +--------------------------------------------------------------------+
+    | + createCategory(...) : ResponseEntity<ApiResponse<Category>>      |
+    | + getAllCategories() : ResponseEntity<ApiResponse<List<Category>>> |
+    | + getCategoryById(...) : ResponseEntity<ApiResponse<Category>>     |
+    | + deleteCategory(...) : ResponseEntity<ApiResponse<Void>>          |
+    +--------------------------------------------------------------------+
+                                       |
+                  +--------------------+--------------------+
+                  |                                         |
+            delegates to                                wraps in
+                  |                                         |
+                  v                                         v
++----------------------------------+      +----------------------------------+
+|         CategoryService          |      |           ApiResponse            |
++----------------------------------+      +----------------------------------+
+| + createCategory(...) : Category |      | - boolean success                |
++----------------------------------+      | - String message                 |
+                                          +----------------------------------+
+                                          | + success(...) : ApiResponse<T>  |
+                                          +----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/controllers/CategoryController.java`**
+
+```java
+package com.example.FakeCommerce.controllers;
+
+
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.FakeCommerce.dtos.CreateCategoryRequestDto;
+import com.example.FakeCommerce.schema.Category;
+import com.example.FakeCommerce.services.CategoryService;
+import com.example.FakeCommerce.utils.ApiResponse;
+
+import lombok.RequiredArgsConstructor;
+
+@RestController
+@RequestMapping("/api/v1/categories")
+@RequiredArgsConstructor
+public class CategoryController {
+
+    private final CategoryService categoryService;
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<Category>> createCategory(@RequestBody CreateCategoryRequestDto requestDto) {
+        Category category = categoryService.createCategory(requestDto);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(category, "Category created successfully"));
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<Category>>> getAllCategories() {
+        List<Category> categories = categoryService.getAllCategories();
+        return ResponseEntity
+                .ok(ApiResponse.success(categories, "Categories fetched successfully"));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<Category>> getCategoryById(@PathVariable Long id) {
+        Category category = categoryService.getCategoryById(id);
+        return ResponseEntity
+                .ok(ApiResponse.success(category, "Category fetched successfully"));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteCategory(@PathVariable Long id) {
+        categoryService.deleteCategory(id);
+        return ResponseEntity
+                .ok(ApiResponse.success(null, "Category deleted successfully"));
+    }
+
+
+
+}
+```
+
+### 54 · CategoryControllerTest.java
+
+Drive the controller through MockMvc without starting MySQL.
+
+```text
+               +--------------------------------------+
+               |        CategoryControllerTest        |
+               +--------------------------------------+
+               | - MockMvc mockMvc                    |
+               | - CategoryService categoryService    |
+               +--------------------------------------+
+               | ~ createCategory_returns201() : void |
+               +--------------------------------------+
+                                   |
+              +--------------------+----------------+
+              |                                     |
+       dispatches via                             mocks
+              |                                     |
+              v                                     v
++--------------------------+      +----------------------------------+
+|         MockMvc          |      |         CategoryService          |
++--------------------------+      +----------------------------------+
+| + perform(request)       |      | + createCategory(...) : Category |
++--------------------------+      +----------------------------------+
+```
+
+**`src/test/java/com/example/FakeCommerce/controllers/CategoryControllerTest.java`**
+
+```java
+package com.example.FakeCommerce.controllers;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import com.example.FakeCommerce.schema.Category;
+import com.example.FakeCommerce.services.CategoryService;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+
+@WebMvcTest(CategoryController.class)
+public class CategoryControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private CategoryService categoryService;
+
+    @Test
+    void createCategory_returns201() throws Exception {
+        // arrange.
+        Category testCategory = Category.builder().name("Test Category").build();
+        testCategory.setId(1L);
+        when(categoryService.createCategory(any())).thenReturn(testCategory);
+
+        // act & assert.
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/categories")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"name\": \"Test Category\"}"))
+        .andExpect(MockMvcResultMatchers.status().isCreated())
+        .andExpect(MockMvcResultMatchers.jsonPath("$.data.name").value("Test Category"));
+
+    }
+    // TODO: Add tests for get all categories, get category by id, delete category.
+}
+```
+
+```bat
+gradlew.bat test --tests "*CategoryControllerTest" --rerun-tasks
+```
+
+**Expected** · 1 test and zero failures.
+
+### 55 · ProductController.java
+
+Expose summary, details, category search and creation endpoints.
+
+```text
+    +------------------------------------------------------------------+
+    |                        ProductController                         |
+    +------------------------------------------------------------------+
+    | - ProductService productService                                  |
+    +------------------------------------------------------------------+
+    | + getAllProducts(...) : ResponseEntity<...>                      |
+    | + getProductById(...) : ResponseEntity<...>                      |
+    | + getProductWithDetailsById(...) : ResponseEntity<...>           |
+    | + createProduct(...) : ResponseEntity<ApiResponse<Product>>      |
+    | + deleteProduct(...) : ResponseEntity<ApiResponse<Void>>         |
+    | + getProductsByCategory(...) : ResponseEntity<...>               |
+    | + getAllCategories() : ResponseEntity<ApiResponse<List<String>>> |
+    +------------------------------------------------------------------+
+                                      |
+                 +--------------------+-------------------+
+                 |                                        |
+           delegates to                               wraps in
+                 |                                        |
+                 v                                        v
++--------------------------------+      +----------------------------------+
+|         ProductService         |      |           ApiResponse            |
++--------------------------------+      +----------------------------------+
+| + createProduct(...) : Product |      | - boolean success                |
++--------------------------------+      | - String message                 |
+                                        +----------------------------------+
+                                        | + success(...) : ApiResponse<T>  |
+                                        +----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/controllers/ProductController.java`**
+
+```java
+package com.example.FakeCommerce.controllers;
+
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.FakeCommerce.dtos.CreateProductRequestDto;
+import com.example.FakeCommerce.dtos.GetProductResponseDto;
+import com.example.FakeCommerce.dtos.GetProductWithDetailsResponseDto;
+import com.example.FakeCommerce.schema.Product;
+import com.example.FakeCommerce.services.ProductService;
+import com.example.FakeCommerce.utils.ApiResponse;
+
+import lombok.RequiredArgsConstructor;
+
+@RestController
+@RequestMapping("/api/v1/products")
+@RequiredArgsConstructor
+public class ProductController {
+
+    private final ProductService productService;
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<GetProductResponseDto>>> getAllProducts() {
+        List<GetProductResponseDto> products = productService.getAllProducts();
+        return ResponseEntity
+                .ok(ApiResponse.success(products, "Products fetched successfully"));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<GetProductResponseDto>> getProductById(@PathVariable Long id) {
+        GetProductResponseDto product = productService.getProductById(id);
+        return ResponseEntity
+                .ok(ApiResponse.success(product, "Product fetched successfully"));
+    }
+
+    @GetMapping("/{id}/details")
+    public ResponseEntity<ApiResponse<GetProductWithDetailsResponseDto>> getProductWithDetailsById(@PathVariable Long id) {
+        GetProductWithDetailsResponseDto product = productService.getProductWithDetailsById(id);
+        return ResponseEntity
+                .ok(ApiResponse.success(product, "Product details fetched successfully"));
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<Product>> createProduct(@RequestBody CreateProductRequestDto requestDto) {
+        Product product = productService.createProduct(requestDto);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.success(product, "Product created successfully"));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteProduct(@PathVariable Long id) {
+        productService.deleteProduct(id);
+        return ResponseEntity
+                .ok(ApiResponse.success(null, "Product deleted successfully"));
+    }
+
+    @GetMapping("/search")
+    public ResponseEntity<ApiResponse<List<Product>>> getProductsByCategory(@RequestParam("categoryName") String category) {
+        List<Product> products = productService.getProductsByCategory(category);
+        return ResponseEntity
+                .ok(ApiResponse.success(products, "Products fetched successfully"));
+    }
+
+    @GetMapping("/categories")
+    public ResponseEntity<ApiResponse<List<String>>> getAllCategories() {
+        List<String> categories = productService.getAllCategories();
+        return ResponseEntity
+                .ok(ApiResponse.success(categories, "Categories fetched successfully"));
+    }
+}
+```
+
+### 56 · OrderController.java
+
+POST creates an order. PUT accepts changes. GET /{id}/summary calculates totals.
+
+```text
+         +--------------------------------------------------------+
+         |                    OrderController                     |
+         +--------------------------------------------------------+
+         | - OrderService orderService                            |
+         +--------------------------------------------------------+
+         | + getAllOrders(...) : ResponseEntity<...>              |
+         | + createOrder(...) : ResponseEntity<...>               |
+         | + deleteOrder(...) : ResponseEntity<ApiResponse<Void>> |
+         | + getOrderById(...) : ResponseEntity<...>              |
+         | + updateOrder(...) : ResponseEntity<...>               |
+         | + getOrderSummary(...) : ResponseEntity<...>           |
+         +--------------------------------------------------------+
+                                      |
+                 +--------------------+-------------------+
+                 |                                        |
+           delegates to                               wraps in
+                 |                                        |
+                 v                                        v
++--------------------------------+      +----------------------------------+
+|          OrderService          |      |           ApiResponse            |
++--------------------------------+      +----------------------------------+
+| - OrderAdapter orderAdapter    |      | - boolean success                |
++--------------------------------+      | - String message                 |
+| + deleteOrder(Long id) : void  |      +----------------------------------+
++--------------------------------+      | + success(...) : ApiResponse<T>  |
+                                        +----------------------------------+
+```
+
+**`src/main/java/com/example/FakeCommerce/controllers/OrderController.java`**
+
+```java
+package com.example.FakeCommerce.controllers;
+
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.FakeCommerce.dtos.CreateOrderRequestDTO;
+import com.example.FakeCommerce.dtos.GetOrderResponseDto;
+import com.example.FakeCommerce.dtos.GetOrderSummaryResponseDto;
+import com.example.FakeCommerce.dtos.UpdateOrderRequestDto;
+import com.example.FakeCommerce.services.OrderService;
+import com.example.FakeCommerce.utils.ApiResponse;
+
+import lombok.RequiredArgsConstructor;
+
+@RestController
+@RequestMapping("/api/v1/orders")
+@RequiredArgsConstructor
+public class OrderController {
+
+    private final OrderService orderService;
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<GetOrderResponseDto>>> getAllOrders() {
+        List<GetOrderResponseDto> orders = orderService.getAllOrders();
+
+        return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(orders, "Orders fetched successfully"));
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<GetOrderResponseDto>> createOrder(@RequestBody CreateOrderRequestDTO createOrderRequestDTO) {
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(
+                    ApiResponse.success(
+                        orderService.createOrder(createOrderRequestDTO), 
+                        "Order created successfully")
+                    );
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteOrder(@PathVariable Long id) {
+        orderService.deleteOrder(id);
+
+        return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(null, "Order deleted successfully"));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<GetOrderResponseDto>> getOrderById(@PathVariable Long id) {
+        GetOrderResponseDto order = orderService.getOrderById(id);
+
+        return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(order, "Order fetched successfully"));
+    }
+
+
+    @PutMapping("/{id}")
+    public ResponseEntity<ApiResponse<GetOrderResponseDto>> updateOrder(@PathVariable Long id, @RequestBody UpdateOrderRequestDto updateOrderRequestDto) {
+        return ResponseEntity
+               .status(HttpStatus.OK)
+               .body(
+                    ApiResponse.success(orderService.updateOrder(id, updateOrderRequestDto), 
+                    "Order updated successfully")
+               );
+    }
+
+    @GetMapping("/{id}/summary")
+    public ResponseEntity<ApiResponse<GetOrderSummaryResponseDto>> getOrderSummary(@PathVariable Long id) {
+        return ResponseEntity
+               .status(HttpStatus.OK)
+               .body(
+                    ApiResponse.success(orderService.getOrderSummary(id), 
+                    "Order summary fetched successfully")
+               );
+    }
+
+}
+```
 
 ### 57 · ReviewController.java
 
@@ -6292,53 +6046,22 @@ public class ReviewController {
 }
 ```
 
-
-
-### Run the API
-
-**CMD 1**
-
 ```bat
-gradlew.bat bootRun
+gradlew.bat test --tests "*ApplicationStartupTest" --rerun-tasks
 ```
 
-**CMD 2**
+- [ ] **Check** · The exception test, category MVC test and startup check pass. The next test exercises checkout through MockMvc.  
+Next → [10 Integration tests](#step-10-integration-tests)
 
-```bat
-set "API=http://127.0.0.1:8080/api/v1"
-```
+## Step 10 Integration tests
 
-
-
-```bat
-curl.exe -i "%API%/reviews" -H "Content-Type: application/json" -d "{\"order\":{\"id\":%OID%},\"product\":{\"id\":%KEY%},\"rating\":4.5,\"comment\":\"Great keyboard\"}"
-```
-
-Use the top-level `id`.
-
-```bat
-set /p "RID=Enter review ID: "
-curl.exe -i "%API%/reviews/%RID%"
-curl.exe -i "%API%/reviews/product/%KEY%"
-curl.exe -i "%API%/reviews/order/%OID%"
-```
-
-
-
-- [ ] **Step 7 passed** · Both lists contain the same review ID.
-
-## Step 8 Full test suite
+### Full checkout with H2
 
 ```text
-Mockito    --> Java service + mock repositories
-MockMvc    --> controller + mock service
-JPA slice  --> repository + H2
-Full test  --> MockMvc + JPA + H2 + mock cache
-MySQL test --> service + Flyway + isolated MySQL
-E2E        --> HTTP + real MySQL + Redis
+MockMvc --> Controller --> Service --> Repository --> H2
+                              |
+                              +--> Mock product cache
 ```
-
-
 
 ### 58 · EcomFlowIntegrationTest.java
 
@@ -6602,6 +6325,157 @@ gradlew.bat test --tests "*EcomFlowIntegrationTest" --rerun-tasks
 
 **Expected** · 1 test and zero failures.
 
+```bat
+gradlew.bat clean test
+start "" "build\reports\tests\test\index.html"
+```
+
+- [ ] **Check** · 80 tests pass with no external database. The last two tests require MySQL.  
+Next → [11 Docker dependencies](#step-11-docker-dependencies)
+
+## Step 11 Docker dependencies
+
+Start Docker Desktop with Linux containers. Keep these example credentials local.
+
+```text
+Local JVM :8080
+  |--- 127.0.0.1:3316 --> MySQL :3306  fakecommerce
+  +--- 127.0.0.1:6385 --> Redis :6379  product summaries
+
+Test JVM ---- :3317 ----> isolated MySQL  course_it
+```
+
+**`docker-compose.yml`**
+
+```yaml
+name: fc-incremental
+services:
+  mysql:
+    image: mysql:8.4
+    ports:
+    - 127.0.0.1:3316:3306
+    environment:
+      MYSQL_DATABASE: fakecommerce
+      MYSQL_USER: lab
+      MYSQL_PASSWORD: labpass
+      MYSQL_ROOT_PASSWORD: localroot
+    volumes:
+    - shop:/var/lib/mysql
+    healthcheck:
+      test:
+      - CMD
+      - mysql
+      - -h127.0.0.1
+      - -ulab
+      - -plabpass
+      - fakecommerce
+      - -e
+      - SELECT 1
+      interval: 3s
+      timeout: 3s
+      retries: 45
+  mysql-test:
+    image: mysql:8.4
+    profiles:
+    - it
+    ports:
+    - 127.0.0.1:3317:3306
+    environment:
+      MYSQL_DATABASE: course_it
+      MYSQL_USER: tester
+      MYSQL_PASSWORD: testpass
+      MYSQL_ROOT_PASSWORD: localtest
+    tmpfs:
+    - /var/lib/mysql
+    healthcheck:
+      test:
+      - CMD
+      - mysql
+      - -h127.0.0.1
+      - -utester
+      - -ptestpass
+      - course_it
+      - -e
+      - SELECT 1
+      interval: 3s
+      timeout: 3s
+      retries: 45
+  redis:
+    image: redis:7.4-alpine
+    ports:
+    - 127.0.0.1:6385:6379
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    image: fakecommerce:local-v1
+    build: .
+    profiles:
+    - app
+    ports:
+    - 127.0.0.1:8080:8080
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/fakecommerce?sslMode=DISABLED&allowPublicKeyRetrieval=true
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: '6379'
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+volumes:
+  shop: {}
+```
+
+Only MySQL and Redis start now. The two profiles are for later. All credentials here are disposable local examples.
+
+```bat
+docker compose config --quiet
+docker compose up -d --wait mysql redis
+docker compose ps
+docker compose exec -T redis redis-cli PING
+```
+
+Redis should return `PONG`. Create the main application configuration now. Flyway applies migrations and Hibernate validates entity mappings.
+
+**`src/main/resources/application.yml`**
+
+```yaml
+server:
+  address: 127.0.0.1
+  port: 8080
+spring:
+  application:
+    name: FakeCommerce
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3316/fakecommerce?sslMode=DISABLED&allowPublicKeyRetrieval=true
+    username: lab
+    password: labpass
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6385
+      repositories:
+        enabled: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+```
+
+### Check Flyway on isolated MySQL
 
 ### 59 · FlywayMySqlTest.java
 
@@ -6717,7 +6591,12 @@ dir build\libs\fakecommerce.jar
 docker compose --profile it stop mysql-test
 ```
 
-### Local checkout
+- [ ] **Check** · The full report shows 82 tests with zero failures. Keep MySQL and Redis running for the local JVM.  
+Next → [12 Local API](#step-12-local-api)
+
+## Step 12 Local API
+
+Open two Windows Command Prompt windows in the project root. Keep CMD 2 open to preserve the IDs. Run each line separately.
 
 **CMD 1**
 
@@ -6732,97 +6611,140 @@ set "API=http://127.0.0.1:8080/api/v1"
 curl.exe -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-### Checkout commands
+Wait for `UP`, then verify the four migrations on the application database.
 
-Use this same sequence for local, Docker and Kubernetes. Enter fresh IDs from each response, one line at a time.
+```bat
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"
+```
 
-**1 · Create a category and product**
+Expect versions 1–4 with `success = 1`. Run the next four examples in CMD 2 without restarting Spring.
+
+### Create the category
+
+Enter the number from `data.id` at each prompt. Keep CMD 2 open.
 
 ```bat
 curl.exe -i "%API%/categories" -H "Content-Type: application/json" -d "{\"name\":\"Electronics\"}"
 ```
 
-
-
 ```bat
 set /p "CAT=Enter category ID: "
+curl.exe -i "%API%/categories/%CAT%"
+curl.exe -i "%API%/categories/abc"
+curl.exe -i "%API%/categories/9223372036854775807"
 ```
 
+- [ ] **Expected** · 201 → 200 → 400 → 404.
 
+### Create products and verify Redis
 
 ```bat
 curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Keyboard\",\"price\":120,\"rating\":4.5,\"categoryId\":%CAT%}"
 ```
 
-
-
 ```bat
 set /p "KEY=Enter keyboard ID: "
-curl.exe -i "%API%/products/%KEY%"
-curl.exe -i "%API%/products/%KEY%"
-curl.exe -i "%API%/products/%KEY%/details"
 ```
-
-**2 · Order two keyboards, then add one**
 
 ```bat
-curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":2}]}"
+curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Mouse\",\"price\":40,\"rating\":4.0,\"categoryId\":%CAT%}"
 ```
 
+```bat
+set /p "MOUSE=Enter mouse ID: "
+```
 
+```bat
+curl.exe -i "%API%/products/%KEY%/details"
+curl.exe -i "%API%/products/search?categoryName=Electronics"
+curl.exe -i "%API%/products/categories"
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%"
+docker compose exec -T redis redis-cli TTL product:summary:%KEY%
+```
+
+- [ ] **Expected** · Two 201 responses, Electronics in details, cache miss then hit, positive TTL.
+
+### Place and update the order
+
+```bat
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":2},{\"productId\":%MOUSE%,\"quantity\":1}]}"
+```
 
 ```bat
 set /p "OID=Enter order ID: "
 curl.exe -i "%API%/orders/%OID%/summary"
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT product_id,quantity FROM order_products WHERE order_id=%OID% AND deleted_at IS NULL"
 ```
 
+**Expected** · PENDING, 3 units, 280.00.
 
+**INCREMENT → 400.00**
 
 ```bat
 curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"INCREMENT\",\"quantity\":1}]}"
 curl.exe -i "%API%/orders/%OID%/summary"
 ```
 
-**Expected** · 240.00 → 360.00.
+**DECREMENT → 280.00**
 
-**3 · Post and retrieve a review**
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"DECREMENT\",\"quantity\":1}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+**REMOVE → 240.00**
+
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%MOUSE%,\"action\":\"REMOVE\",\"quantity\":0}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+**ADD → 320.00**
+
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%MOUSE%,\"action\":\"ADD\",\"quantity\":2}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"status\":\"SHIPPED\"}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+### Check rollback and N+1
+
+```bat
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT COUNT(*) FROM orders"
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":-1,\"quantity\":1}]}"
+docker compose exec -T mysql mysql -ulab -plabpass fakecommerce -e "SELECT COUNT(*) FROM orders"
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":1}]}"
+curl.exe -i "%API%/orders"
+```
+
+- [ ] **Expected** · SHIPPED, 4 units, 320.00. The failed POST returns 404 with no row count change. For the last GET, look for one header query and one batch query.
+
+### Review the keyboard
 
 ```bat
 curl.exe -i "%API%/reviews" -H "Content-Type: application/json" -d "{\"order\":{\"id\":%OID%},\"product\":{\"id\":%KEY%},\"rating\":4.5,\"comment\":\"Great keyboard\"}"
 ```
 
-
+Use the top-level `id`.
 
 ```bat
 set /p "RID=Enter review ID: "
+curl.exe -i "%API%/reviews/%RID%"
 curl.exe -i "%API%/reviews/product/%KEY%"
 curl.exe -i "%API%/reviews/order/%OID%"
 ```
 
-**4 · Delete only this checkout’s rows**
+- [ ] **Expected** · Both lists contain the same review ID.
 
-Verify the IDs first. The GET requests after deletion should return 404.
+- [ ] **Check** · Both review lookups return the same ID. Stop the local JVM with Ctrl+C in CMD 1 before starting the container.  
+Next → [13 Docker image](#step-13-docker-image)
 
-```bat
-echo %RID% %OID% %KEY% %CAT%
-```
-
-
-
-```bat
-curl.exe -i -X DELETE "%API%/reviews/%RID%"
-curl.exe -i -X DELETE "%API%/orders/%OID%"
-curl.exe -i "%API%/orders/%OID%"
-curl.exe -i -X DELETE "%API%/products/%KEY%"
-curl.exe -i "%API%/products/%KEY%"
-curl.exe -i -X DELETE "%API%/categories/%CAT%"
-```
-
-
-
-- [ ] **Step 8 passed** · 82 tests passed, JAR built, totals verified, deleted items return 404.
-
-## Step 9 Docker
+## Step 13 Docker image
 
 ```text
 127.0.0.1:8080 --> app:8080
@@ -6866,18 +6788,95 @@ set "API=http://127.0.0.1:8080/api/v1"
 curl.exe -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-Run the [checkout commands](#checkout-commands) using fresh IDs.
+Use CMD 2 for the next sequence. Keep the container running while you test.
+
+### Checkout commands
+
+Use these commands again in Kubernetes. Start with fresh IDs for each run. After each `set /p` prompt, enter the numeric ID from `data.id` or the review’s top-level `id`.
+
+**1 · Create a category and product**
+
+```bat
+curl.exe -i "%API%/categories" -H "Content-Type: application/json" -d "{\"name\":\"Electronics\"}"
+```
+
+```bat
+set /p "CAT=Enter category ID: "
+```
+
+```bat
+curl.exe -i "%API%/products" -H "Content-Type: application/json" -d "{\"title\":\"Keyboard\",\"price\":120,\"rating\":4.5,\"categoryId\":%CAT%}"
+```
+
+```bat
+set /p "KEY=Enter keyboard ID: "
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%/details"
+```
+
+**2 · Order two keyboards, then add one**
+
+```bat
+curl.exe -i "%API%/orders" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"quantity\":2}]}"
+```
+
+```bat
+set /p "OID=Enter order ID: "
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+```bat
+curl.exe -i -X PUT "%API%/orders/%OID%" -H "Content-Type: application/json" -d "{\"orderItems\":[{\"productId\":%KEY%,\"action\":\"INCREMENT\",\"quantity\":1}]}"
+curl.exe -i "%API%/orders/%OID%/summary"
+```
+
+**Expected** · 240.00 → 360.00.
+
+**3 · Post and retrieve a review**
+
+```bat
+curl.exe -i "%API%/reviews" -H "Content-Type: application/json" -d "{\"order\":{\"id\":%OID%},\"product\":{\"id\":%KEY%},\"rating\":4.5,\"comment\":\"Great keyboard\"}"
+```
+
+```bat
+set /p "RID=Enter review ID: "
+curl.exe -i "%API%/reviews/product/%KEY%"
+curl.exe -i "%API%/reviews/order/%OID%"
+```
+
+**4 · Delete only this checkout’s rows**
+
+Verify the IDs first. The GET requests after deletion should return 404.
+
+```bat
+echo %RID% %OID% %KEY% %CAT%
+```
+
+```bat
+curl.exe -i -X DELETE "%API%/reviews/%RID%"
+curl.exe -i -X DELETE "%API%/orders/%OID%"
+curl.exe -i "%API%/orders/%OID%"
+curl.exe -i -X DELETE "%API%/products/%KEY%"
+curl.exe -i "%API%/products/%KEY%"
+curl.exe -i -X DELETE "%API%/categories/%CAT%"
+```
+
+### Finish the Docker run
+
+Only run the next block for Docker Compose.
 
 ```bat
 docker compose logs app | findstr /C:"Cache hit" /C:"Cache miss"
 docker compose --profile app down
 ```
 
+- [ ] **Check** · Health UP, 240 → 360 and two expected 404 responses. The Docker image remains available for kind.  
+Next → [14 Kubernetes](#step-14-kubernetes)
 
+## Step 14 Kubernetes
 
-- [ ] **Step 9 passed** · Health UP, 240 → 360, two expected 404 responses.
-
-## Step 10 Kubernetes
+Use kind and kubectl. The cluster starts with a separate database. Use the existing `fakecommerce:local-v1` image from step 13.
 
 ```text
 Laptop 127.0.0.1:8081
@@ -7022,8 +7021,6 @@ spec:
           periodSeconds: 5
 ```
 
-
-
 ```bat
 kubectl --context kind-fc-lab -n shop apply -f k8s\01-data.yaml
 kubectl --context kind-fc-lab -n shop get pvc
@@ -7130,7 +7127,7 @@ set "API=http://127.0.0.1:8081/api/v1"
 curl.exe -fsS http://127.0.0.1:8081/actuator/health
 ```
 
-Run the [checkout commands](#checkout-commands) on port 8081. Use fresh IDs. Stop forwarding with Ctrl+C in CMD 1.
+Run the [checkout commands](#checkout-commands) on port 8081. Use fresh IDs. Stop at the two expected 404 responses. Stop forwarding with Ctrl+C in CMD 1.
 
 ### Test two replicas
 
@@ -7148,8 +7145,6 @@ Enter the first running pod name.
 set /p "POD1=First pod name: "
 ```
 
-
-
 ```bat
 kubectl --context kind-fc-lab -n shop port-forward pod/%POD1% 8082:8080
 ```
@@ -7159,8 +7154,6 @@ kubectl --context kind-fc-lab -n shop port-forward pod/%POD1% 8082:8080
 ```bat
 set /p "POD2=Second pod name: "
 ```
-
-
 
 ```bat
 kubectl --context kind-fc-lab -n shop port-forward pod/%POD2% 8083:8080
@@ -7172,16 +7165,12 @@ kubectl --context kind-fc-lab -n shop port-forward pod/%POD2% 8083:8080
 curl.exe -i "http://127.0.0.1:8082/api/v1/categories" -H "Content-Type: application/json" -d "{\"name\":\"Replica check\"}"
 ```
 
-
-
 ```bat
 set /p "CAT=Enter category ID: "
 curl.exe -i "http://127.0.0.1:8083/api/v1/categories/%CAT%"
 ```
 
-
-
-- [ ] **Step 10 passed** · Port 8081 passes checkout. Pod 2 returns Replica check with the same ID.
+- [ ] **Step 14 passed** · Port 8081 passes checkout. Pod 2 returns Replica check with the same ID.
 
 ### Rebuild after a code change
 
@@ -7192,8 +7181,6 @@ gradlew.bat test bootJar
 docker build -t fakecommerce:local-v2 .
 kind load docker-image fakecommerce:local-v2 --name fc-lab
 ```
-
-
 
 ```bat
 kubectl --context kind-fc-lab -n shop set image deployment/shop shop=fakecommerce:local-v2
