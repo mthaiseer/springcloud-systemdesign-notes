@@ -11,14 +11,235 @@
 | BigDecimal, pessimistic write locks | Balance changes in the Saga steps |
 | SagaContext, Jackson, Map | Carry transfer details between steps |
 | SagaStepFactory, SagaOrchestratorImpl | Choose steps, record progress and attempt compensation |
+| **Local lab additions** | **Purpose** |
+| Java 21 · Gradle 8.14.3 | Compile at each layer and package the API |
+| Docker Compose · MySQL 8.4 | One server, two schemas and one persistent volume |
+| Windows CMD · curl.exe · MySQL client inside Docker | Inspect HTTP results and actual shard rows |
+| kind · kubectl | Run the same image in a separate local Kubernetes cluster |
 
-[1 Setup](#1-setup) · [2 Model](#2-model) · [3 Repositories](#3-repositories) · [4 DTOs](#4-dtos) · [5 Services](#5-services) · [6 Saga](#6-saga) · [7 Controllers](#7-controllers) · [8 Walkthrough](#8-walkthrough)
+[1 Setup](#1-setup) · [2 Model](#2-model) · [3 Repositories](#3-repositories) · [4 DTOs](#4-dtos) · [5 Services](#5-services) · [6 Saga](#6-saga) · [7 Controllers](#7-controllers) · [8 Local API](#8-local-api) · [9 Docker](#9-docker) · [10 Kubernetes](#10-kubernetes) · [11 Troubleshooting](#11-troubleshooting)
+
+**Verification** · The lab copy compiled in seven stages using the Java 21 compiler. The Compose and Kubernetes files passed YAML parsing. Gradle, live MySQL, HTTP and container results below are expected outcomes for local verification.
 
 All 36 Java files below come from the supplied course source. Only the two database passwords are masked. The diagrams and reading checks explain the existing code.
 
 ## 1 Setup
 
-Use the original course build. The paste contains no build file, dependency versions, wrapper, database creation script or tests. The two schemas must already exist and the configured account needs access to both.
+### A · Create the lab folder
+
+Use Windows Command Prompt in the project root. Install JDK 21, Gradle 8.14.3 and Docker Desktop with Linux containers. Install kind and kubectl for Step 10. Run commands one line at a time.
+
+```bat
+java -version
+gradle -v
+docker version
+docker compose version
+curl.exe --version
+mkdir WalletLab
+cd WalletLab
+```
+
+```text
+WalletLab/
++-- settings.gradle
++-- build.gradle
++-- compose.yaml
++-- init.sql
++-- src/                 course files
++-- Dockerfile           Step 9
++-- compose.api.yaml     Step 9
++-- k8s-db.yaml          Step 10
++-- k8s-api.yaml         Step 10
+```
+
+### B · Add a separate lab build
+
+The paste did not include a build or tests. The versions below are lab choices. Use a fresh folder so these files leave your course project intact.
+
+**`settings.gradle`**
+
+```groovy
+rootProject.name = 'wallet-lab'
+```
+
+**What `-Plab` changes** · Gradle copies the Java files into `build/labJava` and applies the following compatibility edits there. The course files in `src` stay unchanged. Without this flag the original imports still cause compilation errors.
+
+| File | Change in the generated copy |
+|---|---|
+| SagaInstance | Map JSON with Hibernate’s JDBC type annotation |
+| UserController | Use Lombok’s logging annotation |
+| TransactionRepository and TransactionService | Point both imports at the course status enum |
+| SagaStepRepository | Qualify the enum name in JPQL |
+| Three Saga step services | Match Spring bean names to the factory’s uppercase lookup keys |
+
+**`build.gradle`**
+
+```groovy
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.4.6'
+}
+
+repositories { mavenCentral() }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+
+dependencies {
+    implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.6')
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.apache.shardingsphere:shardingsphere-jdbc:5.5.2'
+    runtimeOnly 'com.mysql:mysql-connector-j'
+    compileOnly 'org.projectlombok:lombok:1.18.42'
+    annotationProcessor 'org.projectlombok:lombok:1.18.42'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.add('-parameters')
+}
+tasks.named('bootJar') { archiveFileName = 'wallet.jar' }
+
+if (project.hasProperty('lab')) {
+    def generated = layout.buildDirectory.dir('labJava')
+    def names = [
+        'DebitSourceWalletStep.java': 'DEBIT_SOURCE_WALLET_STEP',
+        'CreditDestinationWalletStep.java': 'CREDIT_DESTINATION_WALLET_STEP',
+        'UpdateTransactionStatus.java': 'UPDATE_TRANSACTION_STATUS_STEP'
+    ]
+    def prepare = tasks.register('prepareLab', Sync) {
+        from 'src/main/java'
+        into generated
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            line.replace('org.apache.calcite.model.JsonType', 'org.hibernate.type.SqlTypes')
+                .replace('com.fasterxml.jackson.annotation.JsonSubTypes.Type', 'org.hibernate.annotations.JdbcTypeCode')
+                .replace('@Type(JsonType.class)', '@JdbcTypeCode(SqlTypes.JSON)')
+                .replace('groovy.util.logging.Slf4j', 'lombok.extern.slf4j.Slf4j')
+                .replace('org.springframework.transaction.TransactionStatus', 'com.example.shardedsagawallet.entities.TransactionStatus')
+                .replace('s.status = StepStatus.COMPLETED', 's.status = com.example.shardedsagawallet.entities.StepStatus.COMPLETED')
+        }
+        names.each { fileName, key ->
+            filesMatching("**/" + fileName) {
+                filter { String line -> line.trim() == '@Service' ? '@Service("' + key + '")' : line }
+            }
+        }
+    }
+    sourceSets.main.java.setSrcDirs([generated])
+    tasks.named('compileJava') { dependsOn prepare }
+    def host = project.hasProperty('containerDb') ? 'mysql' : 'localhost'
+    tasks.named('processResources') {
+        inputs.property('dbHost', host)
+        filesMatching('sharding.yml') {
+            filter { String line ->
+                line.replace('localhost:3306', host + ':3306')
+                    .replace('username: root', 'username: walletlab')
+                    .replace('<redacted>', 'localDemo42')
+            }
+        }
+    }
+}
+```
+
+```bat
+gradle wrapper --gradle-version 8.14.3
+gradlew.bat -Plab tasks --all | findstr /I "prepareLab bootJar bootRun"
+```
+
+**Pass** · All three task names appear. The demo credentials end up in the lab JAR. Keep it local and use only fictitious funds.
+
+### C · Create the two schemas
+
+```text
+CMD or Spring Boot
+        |
+ localhost:3306
+        |
+ +------v----------------------+
+ | mysql:8.4                   |
+ |   shardwallet1  even keys   |
+ |   shardwallet2  odd keys    |
+ +-----------------------------+
+```
+
+**`init.sql`** · Run once on first initialization. Create physical tables before ShardingSphere reads metadata. IDs 100 and 101 provide predictable routing for the first transfer.
+
+```sql
+CREATE DATABASE shardwallet1;
+CREATE DATABASE shardwallet2;
+CREATE USER 'walletlab'@'%' IDENTIFIED BY 'localDemo42';
+GRANT SELECT, INSERT, UPDATE, DELETE ON shardwallet1.* TO 'walletlab'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON shardwallet2.* TO 'walletlab'@'%';
+
+USE shardwallet1;
+CREATE TABLE `user` (
+    id BIGINT PRIMARY KEY, name VARCHAR(255), email VARCHAR(255)
+);
+CREATE TABLE wallet (
+    id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL,
+    is_active BOOLEAN NOT NULL, balance DECIMAL(19,2) NOT NULL,
+    INDEX by_owner (user_id)
+);
+CREATE TABLE `transaction` (
+    id BIGINT PRIMARY KEY, from_wallet_id BIGINT NOT NULL,
+    to_wallet_id BIGINT NOT NULL, amount DECIMAL(19,2) NOT NULL,
+    status VARCHAR(32), transaction_type VARCHAR(32),
+    description VARCHAR(255), saga_instance_id BIGINT
+);
+CREATE TABLE saga_instance (
+    id BIGINT PRIMARY KEY, status VARCHAR(32) NOT NULL,
+    context JSON, current_step VARCHAR(128)
+);
+CREATE TABLE saga_step (
+    id BIGINT PRIMARY KEY, saga_instance_id BIGINT NOT NULL,
+    step_name VARCHAR(128) NOT NULL, status SMALLINT NOT NULL,
+    error_message VARCHAR(255), step_data JSON,
+    INDEX by_saga (saga_instance_id)
+);
+CREATE TABLE shardwallet2.`user` LIKE shardwallet1.`user`;
+CREATE TABLE shardwallet2.wallet LIKE shardwallet1.wallet;
+CREATE TABLE shardwallet2.`transaction` LIKE shardwallet1.`transaction`;
+CREATE TABLE shardwallet2.saga_instance LIKE shardwallet1.saga_instance;
+CREATE TABLE shardwallet2.saga_step LIKE shardwallet1.saga_step;
+INSERT INTO shardwallet1.`user` VALUES (100,'Alice','alice@example.test');
+INSERT INTO shardwallet2.`user` VALUES (101,'Bob','bob@example.test');
+```
+
+**`compose.yaml`**
+
+```yaml
+name: walletlab
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: disposableRoot42
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysql", "-h127.0.0.1", "-uwalletlab", "-plocalDemo42", "-e", "SELECT id FROM shardwallet2.user WHERE id=101"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+volumes:
+  data:
+```
+
+```bat
+docker compose config --quiet
+docker compose up -d --wait mysql
+docker compose ps
+set "DB=docker compose exec -T mysql mysql -uwalletlab -plocalDemo42"
+%DB% -e "SHOW TABLES FROM shardwallet1; SHOW TABLES FROM shardwallet2;"
+%DB% -e "SELECT * FROM shardwallet1.user UNION ALL SELECT * FROM shardwallet2.user;"
+```
+
+**Pass** · MySQL is healthy, each schema has five tables, and the query returns Alice and Bob. Keep this CMD window open. The `DB` variable lasts only in the current window.
+
+### D · Add the course files
+
+Create the files below in order. The lab uses a runtime override of `ddl-auto=none` because the SQL above already created both sets of tables.
 
 ```text
 src/main/
@@ -74,7 +295,7 @@ spring.datasource.driver-class-name=org.apache.shardingsphere.driver.ShardingSph
 
 ### Configure both shards
 
-Restore your local database password at both `<redacted>` markers before running the course project.
+Keep both `<redacted>` markers in the source for this lab. The Gradle task below substitutes disposable credentials in the build output.
 
 **`src/main/resources/sharding.yml`**
 
@@ -208,6 +429,14 @@ public class ShardedsagawalletApplication {
 
 }
 ```
+
+### Check 1 · Application entry point
+
+```bat
+gradlew.bat -Plab classes
+```
+
+**Pass** · `BUILD SUCCESSFUL`. This checks compilation. Continue to the next layer.
 
 ## 2 Model
 
@@ -819,6 +1048,14 @@ public class SagaStep {
 }
 ```
 
+### Check 2 · Five entities and four enums
+
+```bat
+gradlew.bat -Plab classes
+```
+
+**Pass** · `BUILD SUCCESSFUL`. This checks compilation. Continue to the next layer.
+
 ## 3 Repositories
 
 Each interface extends `JpaRepository`. Follow the query field to identify the routing key.
@@ -1050,6 +1287,14 @@ public interface SagaStepRepository extends JpaRepository<SagaStep, Long> {
 }
 ```
 
+### Check 3 · Five repository interfaces
+
+```bat
+gradlew.bat -Plab classes
+```
+
+**Pass** · `BUILD SUCCESSFUL`. This checks compilation. Continue to the next layer.
+
 ## 4 DTOs
 
 ### 16 · CreateWalletRequestDTO
@@ -1245,6 +1490,14 @@ public class TransferResponseDTO {
     private Long sagaInstanceId;
 }
 ```
+
+### Check 4 · Five DTOs
+
+```bat
+gradlew.bat -Plab classes
+```
+
+**Pass** · `BUILD SUCCESSFUL`. This checks compilation. Continue to the next layer.
 
 ## 5 Services
 
@@ -1500,6 +1753,14 @@ public class TransactionService {
 
 }
 ```
+
+### Check 5 · User, wallet and transaction services
+
+```bat
+gradlew.bat -Plab classes
+```
+
+**Pass** · `BUILD SUCCESSFUL`. This checks compilation. Continue to the next layer.
 
 ## 6 Saga
 
@@ -2451,6 +2712,14 @@ public class TransferSagaService {
 }
 ```
 
+### Check 6 · Saga dependencies and transfer service
+
+```bat
+gradlew.bat -Plab classes
+```
+
+**Pass** · `BUILD SUCCESSFUL`. This checks compilation. Continue to the next layer.
+
 ## 7 Controllers
 
 ### 34 · UserController
@@ -2695,28 +2964,17 @@ public class TransactionController {
 }
 ```
 
-## 8 Walkthrough
+### Check 7 · All three controllers
 
-### Trace one request
+```bat
+gradlew.bat -Plab classes
+```
 
-| Order | Existing endpoint | What to follow |
-|---|---|---|
-| 1 | `POST /users` | Create two users and record their generated IDs |
-| 2 | `POST /wallets` | Open one wallet per user and record each wallet ID |
-| 3 | `POST /wallets/{userId}/credit` | Fund the sender with 100 and recipient with 20 |
-| 4 | `POST /transactions` | Use the two user IDs in the transfer fields, amount 25 and a description |
-| 5 | `GET /wallets/{id}/balance` | Read both resulting balances using wallet IDs |
+**Pass** · `BUILD SUCCESSFUL`. This checks compilation. Start the API in Step 8.
 
-For a cross-shard example, choose an even sender user ID and an odd recipient user ID. The following numbers illustrate the intended successful path.
+## 8 Local API
 
-| Step | Sender on shardwallet1 | Recipient on shardwallet2 | Transfer |
-|---|---:|---:|---|
-| Created | 100 | 20 | PENDING |
-| Debit | 75 | 20 | PENDING |
-| Credit | 75 | 45 | PENDING |
-| Update status | 75 | 45 | SUCCESS |
-
-### What to check in the unchanged source
+### What to check in the original course source
 
 - **Compilation** · `SagaInstance` imports Jackson’s `JsonSubTypes.Type` and Calcite’s `JsonType`. The supplied `@Type(JsonType.class)` is incompatible with that annotation. The original source is preserved here.
 - **Balance safety** · The debit step subtracts directly. It bypasses `Wallet.hasSufficientBalance`. The bulk update can affect several wallets belonging to one user.
@@ -2724,4 +2982,408 @@ For a cross-shard example, choose an even sender user ID and an odd recipient us
 - **Compensation** · The completed-step query has no reverse ordering. The orchestrator reloads the stored context without persisting the step’s later map changes. A missing completed step can also cause a null dereference.
 - **Result** · The controller returns a Saga ID when the service returns normally. Check the persisted transaction, Saga and step statuses before treating a transfer as successful.
 
-These are reading checks for the original course project. No execution results are claimed.
+
+### A · Run locally
+
+Open a second CMD in `WalletLab` for the server. Keep the first CMD for requests. The following checkpoints are manual integration and end-to-end checks. The course paste contains no JUnit suite.
+
+```bat
+gradlew.bat -Plab bootRun --args="--spring.jpa.hibernate.ddl-auto=none --server.address=127.0.0.1"
+```
+
+Wait for the application startup message. In the first CMD set the database command again if needed.
+
+```bat
+set "DB=docker compose exec -T mysql mysql -uwalletlab -plocalDemo42"
+set "API=http://127.0.0.1:8080"
+```
+
+### B · Verify users
+
+For each environment, use its own `DB` and `API` values. Start here after switching environments.
+
+```bat
+curl.exe -i %API%/users/100
+curl.exe -i %API%/users/101
+%DB% -e "SELECT id,user_id,balance FROM shardwallet1.wallet UNION ALL SELECT id,user_id,balance FROM shardwallet2.wallet;"
+```
+
+**Pass** · HTTP 200 for Alice and Bob. A fresh lab has zero wallets. If you see existing wallets for these users, skip creation and funding. Check their balances before any further transfer.
+
+### C · Create wallets once
+
+```bat
+curl.exe -i -H "Content-Type: application/json" -d "{\"userId\":100}" %API%/wallets
+curl.exe -i -H "Content-Type: application/json" -d "{\"userId\":101}" %API%/wallets
+%DB% -e "SELECT id,user_id,balance FROM shardwallet1.wallet; SELECT id,user_id,balance FROM shardwallet2.wallet;"
+```
+
+**Pass** · Two HTTP 201 responses. The first schema contains the wallet for user 100 and the second contains the wallet for 101. Both balances are zero. Copy the full generated **wallet IDs** from the SQL result when prompted. Keep them as text to avoid rounding large Snowflake IDs.
+
+```bat
+set /p WA=Wallet ID for Alice:
+set /p WB=Wallet ID for Bob:
+curl.exe -i %API%/wallets/%WA%/balance
+curl.exe -i %API%/wallets/%WB%/balance
+```
+
+### D · Fund each wallet once
+
+```bat
+curl.exe -i -H "Content-Type: application/json" -d "{\"amount\":100.00}" %API%/wallets/100/credit
+curl.exe -i -H "Content-Type: application/json" -d "{\"amount\":20.00}" %API%/wallets/101/credit
+curl.exe -sS %API%/wallets/%WA%/balance
+curl.exe -sS %API%/wallets/%WB%/balance
+```
+
+**Pass** · Alice has 100.00 and Bob has 20.00. The credit route takes a user ID. The balance route takes a wallet ID.
+
+### E · Transfer across schemas
+
+```text
+Alice (user 100)           Bob (user 101)
+shardwallet1               shardwallet2
+   100.00                      20.00
+     | debit 25.00               |
+    75.00 ---------------------> | credit 25.00
+                               45.00
+           transaction -> SUCCESS
+           Saga        -> COMPLETED
+```
+
+Despite their names, `fromWalletId` and `toWalletId` reach queries on `userId`. Send the user IDs. Submit once. The course has no idempotency key.
+
+```bat
+curl.exe -i -H "Content-Type: application/json" -d "{\"fromWalletId\":100,\"toWalletId\":101,\"amount\":25.00,\"description\":\"Lunch\"}" %API%/transactions
+```
+
+Expected HTTP 201 with a numeric `sagaInstanceId`. Copy that entire number at the prompt.
+
+```bat
+set /p SID=Saga ID:
+curl.exe -sS %API%/wallets/%WA%/balance
+curl.exe -sS %API%/wallets/%WB%/balance
+```
+
+### F · Verify the committed result
+
+The coordinator, transaction and step rows each route by their own primary key. Search both schemas. Enter only the numeric Saga ID.
+
+```bat
+%DB% -e "SELECT user_id,balance FROM shardwallet1.wallet WHERE user_id=100 UNION ALL SELECT user_id,balance FROM shardwallet2.wallet WHERE user_id=101;"
+%DB% -e "SELECT id,status,amount FROM shardwallet1.transaction WHERE saga_instance_id=%SID% UNION ALL SELECT id,status,amount FROM shardwallet2.transaction WHERE saga_instance_id=%SID%;"
+%DB% -e "SELECT id,status,current_step FROM shardwallet1.saga_instance WHERE id=%SID% UNION ALL SELECT id,status,current_step FROM shardwallet2.saga_instance WHERE id=%SID%;"
+%DB% -e "SELECT step_name,status FROM shardwallet1.saga_step WHERE saga_instance_id=%SID% UNION ALL SELECT step_name,status FROM shardwallet2.saga_step WHERE saga_instance_id=%SID%;"
+```
+
+| Check | Expected after one successful transfer |
+|---|---|
+| Wallets | 75.00 + 45.00 = 120.00 |
+| Transaction | One SUCCESS row for 25.00 |
+| Saga | One COMPLETED row |
+| Steps | DEBIT_SOURCE_WALLET_STEP, CREDIT_DESTINATION_WALLET_STEP and UPDATE_TRANSACTION_STATUS_STEP each have ordinal 2 |
+
+`SagaStep.status` uses the enum ordinal. `SagaInstance.status` uses its string name. If a request times out, inspect both schemas before deciding what to do. Blind retries can duplicate transfers.
+
+### G · Reject malformed input without moving funds
+
+```bat
+curl.exe -i -H "Content-Type: application/json" -d "{\"amount\":\"invalid\"}" %API%/wallets/100/credit
+curl.exe -sS %API%/wallets/%WA%/balance
+```
+
+**Pass** · Expect HTTP 400 and Alice still at 75.00. This checks request parsing. It does not exercise compensation.
+
+## 9 Docker
+
+### A · Build for container networking
+
+Stop the host API with Ctrl+C. Keep the existing Compose MySQL running. The `-PcontainerDb` flag changes both JDBC hosts in the packaged resource to `mysql:3306`. The schemas and algorithms remain the same.
+
+```bat
+gradlew.bat -Plab -PcontainerDb clean bootJar
+findstr /C:"jdbc:mysql://mysql:3306" build\resources\main\sharding.yml
+jar tf build\libs\wallet.jar | findstr /I "sharding.yml shardingsphere-jdbc mysql-connector"
+```
+
+**Pass** · Two JDBC URLs and the packaged YAML, driver and connector are present.
+
+**`Dockerfile`**
+
+```dockerfile
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY build/libs/wallet.jar app.jar
+USER 10001
+EXPOSE 8080
+ENTRYPOINT ["java","-jar","app.jar"]
+```
+
+**`compose.api.yaml`**
+
+```yaml
+services:
+  api:
+    image: wallet-course:lab
+    build: .
+    environment:
+      SPRING_JPA_HIBERNATE_DDL_AUTO: "none"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+```
+
+### B · Run the container and inspect the same data
+
+```bat
+set "DC=docker compose -f compose.yaml -f compose.api.yaml"
+%DC% config --quiet
+%DC% up -d --build
+%DC% ps
+%DC% logs --tail=80 api
+curl.exe -i %API%/users/100
+curl.exe -sS %API%/wallets/%WA%/balance
+curl.exe -sS %API%/wallets/%WB%/balance
+```
+
+**Pass** · After startup, Alice and Bob still have 75.00 and 45.00. Docker reused the same volume. Do not initialize those wallets again.
+
+### C · Transfer back and restart
+
+```bat
+curl.exe -i -H "Content-Type: application/json" -d "{\"fromWalletId\":101,\"toWalletId\":100,\"amount\":5.00,\"description\":\"Return\"}" %API%/transactions
+set /p SID=New Saga ID:
+%DC% restart api
+%DC% logs --tail=60 api
+```
+
+Wait for startup. Run the four SQL checks from Step 8 F with the new ID. Expect Alice 80.00, Bob 40.00, SUCCESS for 5.00 and all three steps completed. Then stop Compose, preserving its volume.
+
+```bat
+%DC% down
+docker image inspect wallet-course:lab --format "{{.Id}}"
+```
+
+## 10 Kubernetes
+
+### A · Create an isolated local cluster
+
+```text
+CMD localhost:8080
+       | port-forward
+       v
+  Service wallet --> Deployment wallet (1 pod)
+                              |
+                        Service mysql
+                              |
+                     Deployment mysql (1 pod)
+                              |
+                     PVC + both schemas
+```
+
+Use a fresh kind cluster. Its database starts empty except for the two seeded users. The Compose volume remains separate.
+
+```bat
+kind version
+kubectl version --client
+kind create cluster --name wallet-course
+kind load docker-image wallet-course:lab --name wallet-course
+set "K=kubectl --context kind-wallet-course"
+%K% get nodes
+%K% get storageclass
+%K% create configmap wallet-init --from-file=01-init.sql=init.sql
+```
+
+**Pass** · The node is Ready, a default storage class exists and the init ConfigMap was created. Keep the `K` variable scoped to this cluster.
+
+### B · Deploy MySQL first
+
+**`k8s-db.yaml`**
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wallet-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+spec:
+  selector: {app: mysql}
+  ports:
+    - port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mysql}
+  template:
+    metadata:
+      labels: {app: mysql}
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.4
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: disposableRoot42
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/mysql}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+          readinessProbe:
+            exec:
+              command: ["mysql", "-h127.0.0.1", "-uwalletlab", "-plocalDemo42", "-e", "SELECT id FROM shardwallet2.user WHERE id=101"]
+            periodSeconds: 5
+            timeoutSeconds: 4
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: wallet-data
+        - name: init
+          configMap:
+            name: wallet-init
+```
+
+```bat
+%K% apply -f k8s-db.yaml
+%K% rollout status deployment/mysql --timeout=300s
+%K% get pvc
+set "DB=kubectl --context kind-wallet-course exec deployment/mysql -- mysql -uwalletlab -plocalDemo42"
+%DB% -e "SHOW TABLES FROM shardwallet1; SHOW TABLES FROM shardwallet2;"
+```
+
+**Pass** · The volume is Bound and both schemas show five tables.
+
+### C · Deploy the same API image
+
+**`k8s-api.yaml`**
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wallet
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: wallet}
+  template:
+    metadata:
+      labels: {app: wallet}
+    spec:
+      containers:
+        - name: wallet
+          image: wallet-course:lab
+          imagePullPolicy: Never
+          env:
+            - name: SPRING_JPA_HIBERNATE_DDL_AUTO
+              value: "none"
+          readinessProbe:
+            httpGet:
+              path: /users/100
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 4
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wallet
+spec:
+  selector: {app: wallet}
+  ports:
+    - port: 8080
+      targetPort: 8080
+```
+
+```bat
+%K% apply -f k8s-api.yaml
+%K% rollout status deployment/wallet --timeout=240s
+%K% get pods,svc
+%K% logs deployment/wallet --tail=60
+```
+
+**Pass** · Both workloads are Ready. In the second CMD window run the following command and leave it open.
+
+```bat
+kubectl --context kind-wallet-course port-forward service/wallet 8080:8080
+```
+
+### D · Repeat the transfer in Kubernetes
+
+Back in the first CMD, retain the Kubernetes `DB` variable from Step 10 B.
+
+```bat
+set "API=http://127.0.0.1:8080"
+curl.exe -i %API%/users/100
+%DB% -e "SELECT COUNT(*) FROM shardwallet1.wallet; SELECT COUNT(*) FROM shardwallet2.wallet;"
+```
+
+**Pass** · HTTP 200 and two zero counts on a fresh cluster. Repeat **Step 8 B through G** with these variables. Capture new wallet IDs and the new Saga ID. Expect 75.00 and 45.00 and three completed steps.
+
+### E · Restart the API pod
+
+```bat
+%K% rollout restart deployment/wallet
+%K% rollout status deployment/wallet --timeout=240s
+%K% get pods
+```
+
+The old port-forward may close. Run it again in the second CMD. In the first window check persistence.
+
+```bat
+curl.exe -sS %API%/wallets/%WA%/balance
+curl.exe -sS %API%/wallets/%WB%/balance
+%DB% -e "SELECT status FROM shardwallet1.saga_instance WHERE id=%SID% UNION ALL SELECT status FROM shardwallet2.saga_instance WHERE id=%SID%;"
+```
+
+**Pass** · The balances still read 75.00 and 45.00 and the Saga remains COMPLETED. This verifies persistence across an API restart. Recovery of a partially completed Saga is a separate concern.
+
+### F · Observe a missing recipient on the disposable cluster
+
+Run this last, with the two test wallets only. Confirm that user 999 has no wallet and Alice has 75.00. Stop if either check differs.
+
+```bat
+%DB% -e "SELECT COUNT(*) FROM shardwallet2.wallet WHERE user_id=999;"
+curl.exe -sS %API%/wallets/%WA%/balance
+curl.exe -i -H "Content-Type: application/json" -d "{\"fromWalletId\":100,\"toWalletId\":999,\"amount\":1.00,\"description\":\"Missing recipient\"}" %API%/transactions
+%K% logs deployment/wallet --tail=100
+curl.exe -sS %API%/wallets/%WA%/balance
+%DB% -e "SELECT id,status,current_step FROM shardwallet1.saga_instance UNION ALL SELECT id,status,current_step FROM shardwallet2.saga_instance;"
+```
+
+**Check** · Alice should still have 75.00. A lower balance is a failed safety check. If a new Saga ID exists, use Step 8 F to inspect its rows. A reversal requires evidence of the completed debit and compensating action. HTTP 500 and no new rows may indicate rollback of the outer transaction. An unchanged balance alone cannot prove compensation.
+
+## 11 Troubleshooting
+
+| Symptom | First check |
+|---|---|
+| Port 3306 occupied | Free the host port before starting Compose. Keep the course URL consistent. |
+| Access denied or missing tables | Inspect `docker compose logs mysql` or `%K% logs deployment/mysql`. The init SQL runs only on a fresh data directory. |
+| API cannot reach MySQL | Verify localhost for the host run and mysql for both container runs. Rebuild with the correct flag. |
+| No matching Saga step | Check generated service names in `build/labJava` against the factory keys. |
+| HTTP 201 but wrong balance | Inspect all four Step 8 F queries and the API logs. Do not submit a second payment to fix an unknown outcome. |
+| Image unavailable in kind | Repeat `kind load docker-image wallet-course:lab --name wallet-course`. |
+| Pod stuck or restarting | Run `%K% describe deployment wallet` and `%K% logs deployment/wallet --previous`. |
+
+**Optional cleanup** · Stop port-forwarding with Ctrl+C. This command deletes the dedicated kind cluster and its lab data. The Compose volume is independent.
+
+```bat
+kind delete cluster --name wallet-course
+```
