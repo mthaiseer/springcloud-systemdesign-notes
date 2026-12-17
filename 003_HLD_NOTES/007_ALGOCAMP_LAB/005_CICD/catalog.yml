@@ -1,0 +1,112 @@
+name: Catalog delivery
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+concurrency:
+  group: catalog-local-deploy
+  queue: max
+
+env:
+  IMAGE: ghcr.io/your-login/catalog-api:${{ github.sha }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Test Java and package the JAR
+        run: ./gradlew clean test bootJar --no-daemon
+
+      - name: Build the image
+        run: docker build --build-arg REVISION=${{ github.sha }} -t $IMAGE .
+
+      - name: Start MySQL and the image
+        run: docker compose -f compose.yaml -f compose.api.yaml up -d --wait api
+
+      - name: Wait for Spring Boot
+        run: npx --yes wait-on@8.0.3 --timeout 120000 http-get://127.0.0.1:8081/version
+
+      - name: Test all six Postman requests
+        run: >
+          npx --yes newman@6.2.1 run Catalog.postman_collection.json
+          --env-var baseUrl=http://127.0.0.1:8081
+          --env-var expectedSha=${{ github.sha }}
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.api.yaml logs --tail 80
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the tested image to GHCR
+        run: docker push $IMAGE
+
+  deploy:
+    needs: publish
+    runs-on: [self-hosted, Windows, X64, catalog-local]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        shell: cmd
+    env:
+      K: kubectl --context kind-catalog-lab -n catalog
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the published image
+        run: docker pull %IMAGE%
+
+      - name: Import the image into kind
+        run: kind load docker-image %IMAGE% --name catalog-lab
+
+      - name: Apply database and service configuration
+        run: |
+          %K% apply -f k8s\mysql.yaml || exit /b 1
+          %K% rollout status deployment/mysql --timeout=300s || exit /b 1
+          %K% apply -f k8s\service.yaml || exit /b 1
+
+      - name: Deploy the new API
+        run: |
+          %K% set image -f k8s\api.yaml api=%IMAGE% --local -o yaml > deploy-rendered.yaml || exit /b 1
+          %K% apply -f deploy-rendered.yaml || exit /b 1
+          %K% rollout status deployment/catalog --timeout=300s || exit /b 1
+
+      - name: Verify the deployed commit and saved product
+        run: call npx --yes newman@6.2.1 run Catalog.postman_collection.json --folder Smoke --env-var baseUrl=http://127.0.0.1:18080 --env-var expectedSha=%GITHUB_SHA%
+
+      - name: Show diagnostics on failure
+        if: failure()
+        run: |
+          %K% get pods,svc
+          %K% logs deployment/catalog --tail=80

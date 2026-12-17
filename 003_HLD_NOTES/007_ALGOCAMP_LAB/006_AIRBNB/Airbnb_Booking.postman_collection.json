@@ -1,0 +1,286 @@
+{
+  "info": {
+    "name": "Airbnb booking lab",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3000"
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    },
+    {
+      "key": "bookingKey",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "A Confirm",
+      "item": [
+        {
+          "name": "1 Create pending stay",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/bookings",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"airbnbId\": 1,\n  \"userId\": 7,\n  \"checkInDate\": \"2035-06-10\",\n  \"checkOutDate\": \"2035-06-12\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"bookingId\");",
+                  "pm.collectionVariables.unset(\"bookingKey\");",
+                  "pm.test(\"Created a pending booking for two nights\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(b.bookingStatus).to.equal(\"PENDING\");",
+                  "    pm.expect(b.totalPrice).to.equal(240);",
+                  "    pm.expect(b.id).to.be.a(\"number\");",
+                  "    pm.expect(b.idempotencyKey).to.be.a(\"string\").and.not.empty;",
+                  "    pm.collectionVariables.set(\"bookingId\", String(b.id));",
+                  "    pm.collectionVariables.set(\"bookingKey\", b.idempotencyKey);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2 Request CONFIRMED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/bookings",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": {{bookingId}},\n  \"idempotencyKey\": \"{{bookingKey}}\",\n  \"bookingStatus\": \"CONFIRMED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Update request accepted for the same booking\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(String(b.id)).to.equal(pm.collectionVariables.get(\"bookingId\"));",
+                  "    pm.expect(b.idempotencyKey).to.equal(pm.collectionVariables.get(\"bookingKey\"));",
+                  "    pm.expect(b.bookingStatus).to.equal(\"PENDING\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "B Cancel",
+      "item": [
+        {
+          "name": "1 Create pending stay",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/bookings",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"airbnbId\": 1,\n  \"userId\": 7,\n  \"checkInDate\": \"2035-06-15\",\n  \"checkOutDate\": \"2035-06-17\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"bookingId\");",
+                  "pm.collectionVariables.unset(\"bookingKey\");",
+                  "pm.test(\"Created a pending booking for two nights\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(b.bookingStatus).to.equal(\"PENDING\");",
+                  "    pm.expect(b.totalPrice).to.equal(240);",
+                  "    pm.expect(b.id).to.be.a(\"number\");",
+                  "    pm.expect(b.idempotencyKey).to.be.a(\"string\").and.not.empty;",
+                  "    pm.collectionVariables.set(\"bookingId\", String(b.id));",
+                  "    pm.collectionVariables.set(\"bookingKey\", b.idempotencyKey);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2 Request CANCELLED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/bookings",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": {{bookingId}},\n  \"idempotencyKey\": \"{{bookingKey}}\",\n  \"bookingStatus\": \"CANCELLED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Update request accepted for the same booking\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(String(b.id)).to.equal(pm.collectionVariables.get(\"bookingId\"));",
+                  "    pm.expect(b.idempotencyKey).to.equal(pm.collectionVariables.get(\"bookingKey\"));",
+                  "    pm.expect(b.bookingStatus).to.equal(\"PENDING\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "C Docker",
+      "item": [
+        {
+          "name": "1 Create pending stay",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/bookings",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"airbnbId\": 1,\n  \"userId\": 7,\n  \"checkInDate\": \"2035-06-20\",\n  \"checkOutDate\": \"2035-06-22\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"bookingId\");",
+                  "pm.collectionVariables.unset(\"bookingKey\");",
+                  "pm.test(\"Created a pending booking for two nights\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(b.bookingStatus).to.equal(\"PENDING\");",
+                  "    pm.expect(b.totalPrice).to.equal(240);",
+                  "    pm.expect(b.id).to.be.a(\"number\");",
+                  "    pm.expect(b.idempotencyKey).to.be.a(\"string\").and.not.empty;",
+                  "    pm.collectionVariables.set(\"bookingId\", String(b.id));",
+                  "    pm.collectionVariables.set(\"bookingKey\", b.idempotencyKey);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2 Request CONFIRMED",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/bookings",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": {{bookingId}},\n  \"idempotencyKey\": \"{{bookingKey}}\",\n  \"bookingStatus\": \"CONFIRMED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Update request accepted for the same booking\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const b = pm.response.json();",
+                  "    pm.expect(String(b.id)).to.equal(pm.collectionVariables.get(\"bookingId\"));",
+                  "    pm.expect(b.idempotencyKey).to.equal(pm.collectionVariables.get(\"bookingKey\"));",
+                  "    pm.expect(b.bookingStatus).to.equal(\"PENDING\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
