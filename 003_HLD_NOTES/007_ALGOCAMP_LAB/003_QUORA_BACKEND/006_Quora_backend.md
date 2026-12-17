@@ -1,28 +1,112 @@
-# 006 · Quora backend from the course
+# 006 · Quora | Bottom-up build
 
-**Build one complete flow.** Ask a question, find it in search, open it to publish a view, then post an answer linked to its ID.
+| Phase | Steps |
+|---|---|
+| Design | [1 Project setup](#step-1-project-setup) · [2 Class relationships](#step-2-class-relationships) · [3 Use cases](#step-3-use-cases) |
+| Data | [4 Documents](#step-4-documents) · [5 Repositories](#step-5-repositories) · [6 DTOs](#step-6-dtos) · [7 Adapter and cursor](#step-7-adapter-and-cursor) |
+| Business logic | [8 Search indexing](#step-8-search-indexing) · [9 Kafka events](#step-9-kafka-events) · [10 Services](#step-10-services) · [11 Controllers](#step-11-controllers) |
+| Run locally | [12 Docker dependencies](#step-12-docker-dependencies) · [13 Local API](#step-13-local-api) · [14 Docker image](#step-14-docker-image) |
+| Deploy | [15 Kubernetes](#step-15-kubernetes) · [16 Scaling and ACR](#step-16-scaling-and-acr) |
 
-[Setup](#s1) · [MongoDB](#s2) · [Question data](#s3) · [Search index](#s4) · [Kafka](#s5) · [Question API](#s6) · [Answers](#s7) · [Likes](#s8) · [Test and package](#s9) · [Kubernetes](#s10)
+## Step 1 Project setup
+
+**Java 21 · Spring Boot 3.5.16 · Gradle 8.14.3 · WebFlux · Windows CMD**
+
+Create an empty `quora-lab` project. Set IntelliJ and Gradle to Java 21. Enable Lombok annotation processing. Run commands at the project root.
+
+### Project tree
+
+`[4]` means create this file in step 4. [Jump to Gradle](#gradle).
 
 ```text
-                  Question
-                     |
-        +------------+------------+
-        |            |            |
-   saved once    indexed by ID    has 0..* answers
-        v            v            v
-     MongoDB    Elasticsearch   Answer.questionId
+quora-lab/
+├── gradle/
+│   └── wrapper/
+│       ├── gradle-wrapper.jar  [1]
+│       └── gradle-wrapper.properties  [1]
+├── k8s/
+│   ├── 00-namespace/
+│   │   └── namespace.yaml  [15]
+│   ├── 05-redis/
+│   │   └── redis.yaml  [16]
+│   ├── 06-kafka/
+│   │   └── kafka.yaml  [15]
+│   ├── 07-mongo/
+│   │   └── mongo.yaml  [15]
+│   ├── 08-elasticsearch/
+│   │   └── elasticsearch.yaml  [15]
+│   └── 09-app/
+│       ├── app.yaml  [15]
+│       └── hpa.yaml  [16]
+├── src/
+│   ├── main/
+│   │   ├── java/
+│   │   │   └── com/example/demo/
+│   │   │       ├── adapter/
+│   │   │       │   └── QuestionAdapter.java  [7]
+│   │   │       ├── config/
+│   │   │       │   └── KafkaConfig.java  [9]
+│   │   │       ├── consumers/
+│   │   │       │   └── KafkaEventConsumer.java  [9]
+│   │   │       ├── controllers/
+│   │   │       │   ├── AnswerController.java  [11]
+│   │   │       │   └── QuestionController.java  [11]
+│   │   │       ├── dto/
+│   │   │       │   ├── AnswerRequestDTO.java  [6]
+│   │   │       │   ├── AnswerResponseDTO.java  [6]
+│   │   │       │   ├── LikeRequestDTO.java  [6]
+│   │   │       │   ├── LikeResponseDTO.java  [6]
+│   │   │       │   ├── QuestionRequestDTO.java  [6]
+│   │   │       │   └── QuestionResponseDTO.java  [6]
+│   │   │       ├── events/
+│   │   │       │   └── ViewCountEvent.java  [9]
+│   │   │       ├── models/
+│   │   │       │   ├── Answer.java  [4]
+│   │   │       │   ├── Like.java  [4]
+│   │   │       │   ├── Question.java  [4]
+│   │   │       │   └── QuestionElasticDocument.java  [4]
+│   │   │       ├── producers/
+│   │   │       │   └── KafkaEventProducer.java  [9]
+│   │   │       ├── repositories/
+│   │   │       │   ├── AnswerRepository.java  [5]
+│   │   │       │   ├── LikeRepository.java  [5]
+│   │   │       │   ├── QuestionDocumentRepository.java  [5]
+│   │   │       │   └── QuestionRepository.java  [5]
+│   │   │       ├── services/
+│   │   │       │   ├── AnswerService.java  [10]
+│   │   │       │   ├── IAnswerService.java  [10]
+│   │   │       │   ├── ILikeService.java  [10]
+│   │   │       │   ├── IQuestionIndexService.java  [8]
+│   │   │       │   ├── IQuestionService.java  [10]
+│   │   │       │   ├── QuestionIndexService.java  [8]
+│   │   │       │   └── QuestionService.java  [10]
+│   │   │       ├── utils/
+│   │   │       │   └── CursorUtils.java  [7]
+│   │   │       └── QuoraAppApplication.java  [1]
+│   │   └── resources/
+│   │       └── application.yml  [1]
+│   └── test/
+│       └── java/
+│           └── com/example/demo/
+│               ├── AnswerServiceTest.java  [10]
+│               ├── AnswerValidationTest.java  [6]
+│               ├── DocumentLinkTest.java  [4]
+│               ├── JavaRuntimeTest.java  [1]
+│               ├── QuestionHttpTest.java  [11]
+│               ├── QuestionIndexTest.java  [8]
+│               ├── QuestionMappingTest.java  [7]
+│               ├── QuestionReadTest.java  [10]
+│               ├── QuoraAppApplicationTests.java  [12]
+│               └── ViewConsumerTest.java  [9]
+├── build.gradle  [1]
+├── compose.yaml  [12]
+├── Dockerfile  [14]
+├── gradlew  [1]
+├── gradlew.bat  [1]
+└── settings.gradle  [1]
 ```
 
-Create each file once, in order. All 31 Java files are from your attachment. The boxes show selected fields and methods. `-` means private, `+` public and `~` package access. Follow the arrow label to read the relationship.
-
-<a id="s1"></a>
-
-## Step 1 · Start the Spring Boot application
-
-Create an empty `quora-lab` project in IntelliJ. Choose **Java 21**, **Gradle with Groovy**, and enable Lombok annotation processing. Remove generated sample classes. Use Bash in the project root.
-
-**Added setup.** The export omits the Gradle files. These versions use the Spring Boot 3 API imported by the course. Add the remaining dependencies only when you reach them.
+### Gradle
 
 **`settings.gradle`**
 
@@ -46,9 +130,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-data-mongodb-reactive'
+    implementation 'org.springframework.boot:spring-boot-starter-data-elasticsearch'
+    implementation 'org.springframework.kafka:spring-kafka'
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.projectreactor:reactor-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 tasks.withType(JavaCompile).configureEach {
@@ -58,30 +146,25 @@ tasks.named('bootJar') { archiveFileName = 'quora.jar' }
 tasks.named('test') { useJUnitPlatform() }
 ```
 
-```bash
-gradle wrapper --gradle-version 8.14.3   # skip if you already have this wrapper
-./gradlew --version
+Generate the wrapper once if it is missing.
+
+```bat
+gradle wrapper --gradle-version 8.14.3
+gradlew.bat --version
 ```
 
-### 01 · QuoraAppApplication.java
+### 01 QuoraAppApplication
 
 Start in `com.example.demo` so Spring scans the packages underneath it.
 
 ```text
-+------------------------------+
-|     QuoraAppApplication      |
-+------------------------------+
-| + main(String[] args) : void |
-+------------------------------+
-               |
-             starts
-               |
-               v
-   +------------------------+
-   |   SpringApplication    |
-   +------------------------+
-   | + run(...)             |
-   +------------------------+
++----------------------------+
+|    QuoraAppApplication     |
++----------------------------+
+| + main(String[] args)      |
++----------------------------+
+   |
+   +-- starts --> SpringApplication
 ```
 
 **`src/main/java/com/example/demo/QuoraAppApplication.java`**
@@ -101,8 +184,6 @@ public class QuoraAppApplication {
 
 }
 ```
-
-Create the course configuration now. Each connection becomes active when its starter is added.
 
 **`src/main/resources/application.yml`**
 
@@ -142,121 +223,135 @@ management:
       enabled: true
 ```
 
-```bash
-# Terminal A
-./gradlew bootRun
+### 02 JavaRuntimeTest
+
+**Added test** · Run before continuing.
+
+```text
++----------------------------+
+|      JavaRuntimeTest       |
++----------------------------+
+| ~ usesJava21()             |
++----------------------------+
+   |
+   +-- checks --> Java 21 runtime
 ```
 
-```bash
-# Terminal B
-curl -fsS http://localhost:8080/actuator/health
+**`src/test/java/com/example/demo/JavaRuntimeTest.java`**
+
+```java
+package com.example.demo;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+
+class JavaRuntimeTest {
+    @Test
+    void usesJava21() {
+        assertEquals(21, Runtime.version().feature());
+    }
+}
 ```
 
-Expect `{"status":"UP"}`. Stop Spring with Ctrl+C. Keep terminal B open for the API calls.
-
-<a id="s2"></a>
-
-## Step 2 · Connect MongoDB and save a sample document
-
-**Added setup.** Save this Compose file once. Start only MongoDB here. The other services follow in steps 4 and 5. Use Docker Compose v2 with at least 6 GB available. Keep these unsecured dependencies local.
-
-**`compose.yaml`**
-
-```yaml
-name: quora-course
-services:
-  mongo:
-    image: mongo:7
-    ports:
-    - 127.0.0.1:27017:27017
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
-      interval: 5s
-      timeout: 5s
-      retries: 45
-    volumes:
-    - mongo-data:/data/db
-  kafka:
-    image: apache/kafka:3.9.1
-    ports:
-    - 127.0.0.1:9092:29092
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
-      interval: 5s
-      timeout: 5s
-      retries: 45
-    environment:
-      KAFKA_NODE_ID: '1'
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:29092
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,HOST:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: '1'
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: '1'
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: '1'
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: '0'
-      KAFKA_NUM_PARTITIONS: '6'
-      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
-  elastic:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.18.3
-    ports:
-    - 127.0.0.1:9200:9200
-    healthcheck:
-      test:
-      - CMD-SHELL
-      - curl -fsS http://localhost:9200/_cluster/health | grep -Eq "yellow|green"
-      interval: 5s
-      timeout: 5s
-      retries: 45
-    environment:
-      discovery.type: single-node
-      xpack.security.enabled: 'false'
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
-    volumes:
-    - es-data:/usr/share/elasticsearch/data
-  app:
-    profiles:
-    - app
-    build: .
-    ports:
-    - 127.0.0.1:8080:8080
-    depends_on:
-      mongo:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      elastic:
-        condition: service_healthy
-    environment:
-      MONGODB_HOST: mongo
-      ELASTICSEARCH_URIS: http://elastic:9200
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      JAVA_TOOL_OPTIONS: -Duser.timezone=UTC
-volumes:
-  mongo-data: {}
-  es-data: {}
+```bat
+gradlew.bat test --tests "*JavaRuntimeTest" --rerun-tasks
 ```
 
-```bash
-docker compose up -d --wait mongo
+- [ ] **Check** · One test passes. Use focused tests through step 11. Start the server in step 13.  
+Next → [2 Class relationships](#step-2-class-relationships)
+
+## Step 2 Class relationships
+
+**1** = exactly one · **0..1** = zero or one · `0..*` = zero or many
+
+Start with [Question](#03-question). At each step, the next diagram keeps all earlier domain relationships. Fields are abbreviated in older boxes.
+
+### Complete model after all five additions
+
+```text
++----------------------------+               +----------------------------+
+|  QuestionElasticDocument   |               |       ViewCountEvent       |
++----------------------------+               +----------------------------+
+| - String id                |               | - String targetId          |
+| - String title             |               | - String targetType        |
+| - String content           |               | - LocalDateTime timestamp  |
++----------------------------+               +----------------------------+
+| + getId()                  |               | + getTargetId()            |
++----------------------------+               +----------------------------+
+       | 0..1                                              | 0..*
+       |                                                   |
+       | same id                 targetId = Question.id    |
+       |               +-----------------------------------+
+       | 1             | 1
++----------------------------+               +----------------------------+
+|          Question          | 1 ------ 0..* |           Answer           |
++----------------------------+               +----------------------------+
+| - String id                |               | - String id                |
+| - String title             |               | - String questionId        |
+| - Integer views            |               | - String content           |
++----------------------------+               +----------------------------+
+| + getId()                  |               | + getQuestionId()          |
++----------------------------+               +----------------------------+
+              | 1                                          | 1
+              |                                            |
+              | QUESTION                                   | ANSWER
+              |                                            |
+              | 0..*                                       | 0..*
+        +---------------------------------------------------------+
+        |                Like  (choose ONE target)                |
+        +---------------------------------------------------------+
+        | - String id                                             |
+        | - String targetType                                     |
+        | - String targetId                                       |
+        | - Boolean isLike                                        |
+        +---------------------------------------------------------+
+        | + getTargetType()                                       |
+        | + getTargetId()                                         |
+        +---------------------------------------------------------+
 ```
 
-Insert this one line inside `dependencies { ... }` in `build.gradle`. Reload Gradle.
+**Like** · Follow either QUESTION or ANSWER according to `targetType`. Each branch is conditional. The application stores the chosen ID in `targetId`.
 
-```groovy
-    implementation 'org.springframework.boot:spring-boot-starter-data-mongodb-reactive'
-```
+### Build one example as you go
 
-### 02 · Question.java
+| Add | What changes for question Q1 |
+|---|---|
+| [03 Question](#03-question) | Q1 exists with zero answers |
+| [04 Answer](#04-answer) | A1 and A2 both store `questionId = Q1` |
+| [05 Like](#05-like) | L1 targets Q1. L2 targets A1. Q1 has one direct like |
+| [06 Search copy](#06-questionelasticdocument) | Elasticsearch stores Q1 under the same ID after indexing |
+| [25 View event](#25-viewcountevent) | Two reads can publish two events for Q1 |
 
-One Java object maps to one Mongo document. Mongo stores `id` as `_id`. The tag relationship appears only as a comment.
+These are sample IDs. Use the actual IDs returned by the API in step 13. Events describe activity over time. They are not embedded Mongo documents.
+
+### How to read the next diagrams
+
+Numbers such as `[08]` inside a class diagram point back to an earlier file. The tree uses step numbers. `uses` means a dependency. `implements` and `extends` describe Java type relationships. Use multiplicity to count related documents and events.
+
+## Step 3 Use cases
+
+**Mira asks how Kafka works. Alex finds the question, opens it and posts an answer.**
+
+| Action | Entry point | Expected result |
+|---|---|---|
+| Ask | `POST /api/questions` | 200 and a question ID |
+| Find | `GET /api/questions/search` | Mongo results |
+| Search index | `GET /api/questions/elasticsearch` | Search results after refresh |
+| Open | `GET /api/questions/{id}` | Question JSON and an asynchronous view event |
+| Answer | `POST /api/answers` | 201 and an answer ID |
+| Count | `GET /api/answers/question/{id}/count` | 1 for the first answer |
+| Edit | `PUT /api/answers/{id}` | Updated text |
+
+**Course boundaries** · Question deletion and tag lookup throw `UnsupportedOperationException`. Likes stop at the service interface. Comments have no endpoint. The supplied Java code does not use Redis. The optional Redis manifest is retained.
+
+## Step 4 Documents
+
+Start with Question. Each new class below adds a relationship to a class above it.
+
+### 03 Question
+
+**1 of 5 · Start with a question.** MongoDB stores Q1 in `questions`. It can exist with zero answers.
 
 ```text
 +----------------------------+
@@ -269,21 +364,12 @@ One Java object maps to one Mongo document. Mongo stores `id` as `_id`. The tag 
 | - LocalDateTime createdAt  |
 | - LocalDateTime updatedAt  |
 +----------------------------+
-| + getId() : String         |
-| + getTitle() : String      |
-| + getContent() : String    |
+| + getId()                  |
+| + getTitle()               |
 +----------------------------+
-              |
-          stored in
-              |
-              v
-   +----------------------+
-   | questions (MongoDB)  |
-   +----------------------+
-   | _id, title, content  |
-   | views, timestamps    |
-   +----------------------+
 ```
+
+Q1 · How does Kafka work?
 
 **`src/main/java/com/example/demo/models/Question.java`**
 
@@ -332,33 +418,305 @@ public class Question {
 // Question has many tags, one tag can have many questions
 ```
 
-### 03 · QuestionRepository.java
+### 04 Answer
+
+**2 of 5 · Add answers.** One question can have zero or many answers. Each answer stores one `questionId`.
+
+```text
++----------------------------+               +----------------------------+
+|          Question          | 1 ------ 0..* |           Answer           |
++----------------------------+               +----------------------------+
+| - String id                |               | - String id                |
+| - String title             |               | - String questionId        |
+| - String content           |               | - String content           |
+| - Integer views            |               | - LocalDateTime createdAt  |
+| - LocalDateTime createdAt  |               | - LocalDateTime updatedAt  |
+| - LocalDateTime updatedAt  |               +----------------------------+
++----------------------------+               | + getQuestionId()          |
+| + getId()                  |               | + getContent()             |
+| + getTitle()               |               +----------------------------+
++----------------------------+
+```
+
+| Question.id | Answer.id | Answer.questionId |
+|---|---|---|
+| Q1 | A1 | Q1 |
+| Q1 | A2 | Q1 |
+
+**Read it backwards** · A2 belongs to Q1. The reference lives on `Answer`. MongoDB does not enforce that Q1 exists.
+
+**`src/main/java/com/example/demo/models/Answer.java`**
+
+```java
+package com.example.demo.models;
+
+import java.time.LocalDateTime;
+
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Document(collection = "answers")
+public class Answer {
+
+    @Id
+    private String id;
+
+    @NotBlank(message = "Content is required")
+    @Size(min = 10, max = 1000, message = "Content must be between 10 and 1000 characters")
+    private String content;
+
+    @Indexed
+    private String questionId;
+
+
+    @CreatedDate
+    @Indexed
+    private LocalDateTime createdAt;
+
+    @LastModifiedDate
+    private LocalDateTime updatedAt;
+}
+```
+
+### 05 Like
+
+**3 of 5 · Add likes.** Keep the question–answer line. Both classes can receive likes. Each like takes just one of the two paths.
+
+```text
++----------------------------+               +----------------------------+
+|          Question          | 1 ------ 0..* |           Answer           |
++----------------------------+               +----------------------------+
+| - String id                |               | - String id                |
+| - String title             |               | - String questionId        |
+| - Integer views            |               | - String content           |
++----------------------------+               +----------------------------+
+| + getId()                  |               | + getQuestionId()          |
++----------------------------+               +----------------------------+
+              | 1                                          | 1
+              |                                            |
+              | QUESTION                                   | ANSWER
+              |                                            |
+              | 0..*                                       | 0..*
+        +---------------------------------------------------------+
+        |                Like  (choose ONE target)                |
+        +---------------------------------------------------------+
+        | - String id                                             |
+        | - String targetType                                     |
+        | - String targetId                                       |
+        | - Boolean isLike                                        |
+        | - LocalDateTime createdAt                               |
+        +---------------------------------------------------------+
+        | + getTargetType()                                       |
+        | + getTargetId()                                         |
+        +---------------------------------------------------------+
+```
+
+| Like.id | targetType | targetId | Counts toward |
+|---|---|---|---|
+| L1 | QUESTION | Q1 | Question Q1 |
+| L2 | ANSWER | A1 | Answer A1 |
+
+Q1 has two answers and one direct like. L2 belongs to A1. Each like stores a single target ID.
+
+**`src/main/java/com/example/demo/models/Like.java`**
+
+```java
+package com.example.demo.models;
+
+import java.time.LocalDateTime;
+
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Document(collection = "likes")
+public class Like {
+
+    @Id
+    private String id;
+
+    private String targetId;
+
+    // TODO: Add enum for targetType
+    private String targetType; // QUESTION, ANSWER
+
+    private Boolean isLike; 
+
+    @CreatedDate
+    private LocalDateTime createdAt;
+
+}
+
+// web
+
+// mobile
+```
+
+### 06 QuestionElasticDocument
+
+**4 of 5 · Add search.** The new box above Question holds an optional search copy. The links to Answer and Like stay the same.
+
+```text
++----------------------------+
+|  QuestionElasticDocument   |
++----------------------------+
+| - String id                |
+| - String title             |
+| - String content           |
++----------------------------+
+| + getId()                  |
++----------------------------+
+              | 0..1
+              | same id
+              | 1
++----------------------------+               +----------------------------+
+|          Question          | 1 ------ 0..* |           Answer           |
++----------------------------+               +----------------------------+
+| - String id                |               | - String id                |
+| - String title             |               | - String questionId        |
+| - Integer views            |               | - String content           |
++----------------------------+               +----------------------------+
+| + getId()                  |               | + getQuestionId()          |
++----------------------------+               +----------------------------+
+              | 1                                          | 1
+              |                                            |
+              | QUESTION                                   | ANSWER
+              |                                            |
+              | 0..*                                       | 0..*
+        +---------------------------------------------------------+
+        |                Like  (choose ONE target)                |
+        +---------------------------------------------------------+
+        | - String id                                             |
+        | - String targetType                                     |
+        | - String targetId                                       |
+        | - Boolean isLike                                        |
+        +---------------------------------------------------------+
+        | + getTargetType()                                       |
+        | + getTargetId()                                         |
+        +---------------------------------------------------------+
+```
+
+Q1 in MongoDB → Q1 in Elasticsearch. The copy may be absent until indexing succeeds.
+
+**`src/main/java/com/example/demo/models/QuestionElasticDocument.java`**
+
+```java
+package com.example.demo.models;
+
+import org.springframework.data.annotation.Id;
+import org.springframework.data.elasticsearch.annotations.Document;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Document(indexName = "questions")
+public class QuestionElasticDocument {
+    
+    @Id
+    private String id;
+
+    private String title;
+
+    private String content;
+}
+```
+
+### 07 DocumentLinkTest
+
+**Added test** · Run before continuing.
+
+```text
++------------------------------------+
+|          DocumentLinkTest          |
++------------------------------------+
+| ~ twoAnswersReferenceOneQuestion() |
++------------------------------------+
+   |
+   +-- creates --> [03] Question
+   +-- links two instances of --> [04] Answer
+```
+
+**`src/test/java/com/example/demo/DocumentLinkTest.java`**
+
+```java
+package com.example.demo;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.models.Answer;
+import com.example.demo.models.Question;
+
+class DocumentLinkTest {
+    @Test
+    void twoAnswersReferenceOneQuestion() {
+        Question question = Question.builder().id("Q1").build();
+        Answer first = Answer.builder().id("A1").questionId(question.getId()).build();
+        Answer second = Answer.builder().id("A2").questionId(question.getId()).build();
+
+        assertEquals("Q1", first.getQuestionId());
+        assertEquals(first.getQuestionId(), second.getQuestionId());
+        assertNotEquals(first.getId(), second.getId());
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*DocumentLinkTest" --rerun-tasks
+```
+
+- [ ] **Check** · Both answers refer to Q1. Their own IDs differ.  
+Next → [5 Repositories](#step-5-repositories)
+
+## Step 5 Repositories
+
+### MongoDB repositories
+
+`Mono<T>` emits zero or one value. `Flux<T>` can emit several.
+
+### 08 QuestionRepository
 
 Spring supplies `save` and `findById` through the parent interface. The course adds text search and two ways to fetch pages.
 
 ```text
-  +------------------------------------------------------+
-  |                  QuestionRepository                  |
-  +------------------------------------------------------+
-  | + findById(id)                                       |
-  | + save(question)                                     |
-  | + findTop10ByOrderByCreatedAtAsc()                   |
-  | + findByCreatedAtGreaterThanOrderByCreatedAtAsc(...) |
-  | + findByTitleOrContentContainingIgnoreCase(...)      |
-  +------------------------------------------------------+
-                              |
-              +---------------+----------------+
-              |                                |
-           extends                          manages
-              v                                v
-+--------------------------+      +------------------------+
-| ReactiveMongoRepository  |      |        Question        |
-+--------------------------+      +------------------------+
-| + findById(id)           |      | - String id            |
-+--------------------------+      | - String title         |
-                                  +------------------------+
-                                  | + getId()              |
-                                  +------------------------+
++------------------------------------+
+| QuestionRepository  <<interface>>  |
++------------------------------------+
+| + save(question)                   |
+| + findById(id)                     |
+| + findTop10ByOrderByCreatedAtAsc() |
++------------------------------------+
+   |
+   +-- extends --> ReactiveMongoRepository
+   +-- manages --> [03] Question
 ```
 
 **`src/main/java/com/example/demo/repositories/QuestionRepository.java`**
@@ -390,49 +748,143 @@ public interface QuestionRepository extends ReactiveMongoRepository<Question, St
 }
 ```
 
-Compile the two classes. Before adding HTTP, use the Mongo shell to see exactly what a document looks like. This temporary insert bypasses Java and deletes only its own row.
+### 09 AnswerRepository
 
-```bash
-./gradlew classes
-docker compose exec -T mongo mongosh quora_db --quiet --eval '
-  const q = db.questions.insertOne({title:"How does Kafka work?",content:"Explain event delivery.",views:0});
-  printjson(db.questions.findOne({_id:q.insertedId}));
-  db.questions.deleteOne({_id:q.insertedId});
-' 
+The repository derives queries from method names. Find and count use the same question ID.
+
+```text
++---------------------------------+
+| AnswerRepository  <<interface>> |
++---------------------------------+
+| + findByQuestionId(id)          |
+| + countByQuestionId(id)         |
++---------------------------------+
+   |
+   +-- extends --> ReactiveMongoRepository
+   +-- manages --> [04] Answer
+   +-- filters by --> Question.id via answer.questionId
 ```
 
-Find the generated `_id` in the output. Later the answer will store that ID as a string.
+**`src/main/java/com/example/demo/repositories/AnswerRepository.java`**
 
-<a id="s3"></a>
+```java
+package com.example.demo.repositories;
 
-## Step 3 · Define what the client sends and receives
+import org.springframework.data.mongodb.repository.ReactiveMongoRepository;
+import org.springframework.stereotype.Repository;
 
-### 04 · QuestionRequestDTO.java
+import com.example.demo.models.Answer;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+@Repository
+public interface AnswerRepository extends ReactiveMongoRepository<Answer, String> {
+    
+    Flux<Answer> findByQuestionId(String questionId);
+    
+    Mono<Long> countByQuestionId(String questionId);
+    
+    Flux<Answer> findByQuestionIdOrderByCreatedAtDesc(String questionId);
+    
+    Flux<Answer> findByQuestionIdOrderByCreatedAtAsc(String questionId);
+}
+```
+
+### 10 LikeRepository
+
+The repository currently inherits basic Mongo operations.
+
+```text
++-------------------------------+
+| LikeRepository  <<interface>> |
++-------------------------------+
+| + save(like)                  |
+| + findById(id)                |
++-------------------------------+
+   |
+   +-- extends --> ReactiveMongoRepository
+   +-- manages --> [05] Like
+```
+
+**`src/main/java/com/example/demo/repositories/LikeRepository.java`**
+
+```java
+package com.example.demo.repositories;
+
+import org.springframework.data.mongodb.repository.ReactiveMongoRepository;
+import org.springframework.stereotype.Repository;
+
+import com.example.demo.models.Like;
+
+@Repository
+public interface LikeRepository extends ReactiveMongoRepository<Like, String> {
+    
+}
+```
+
+### Elasticsearch repository
+
+This one returns a blocking `List`. Trace the call in step 10.
+
+### 11 QuestionDocumentRepository
+
+This repository is synchronous. Its search returns a Java `List`.
+
+```text
++-------------------------------------------------+
+|    QuestionDocumentRepository  <<interface>>    |
++-------------------------------------------------+
+| + findByTitleContainingOrContentContaining(...) |
++-------------------------------------------------+
+   |
+   +-- extends --> ElasticsearchRepository
+   +-- manages --> [06] QuestionElasticDocument
+```
+
+**`src/main/java/com/example/demo/repositories/QuestionDocumentRepository.java`**
+
+```java
+package com.example.demo.repositories;
+
+import java.util.List;
+
+import org.springframework.data.elasticsearch.repository.ElasticsearchRepository;
+
+import com.example.demo.models.QuestionElasticDocument;
+
+public interface QuestionDocumentRepository extends ElasticsearchRepository<QuestionElasticDocument, String> {
+    
+    List<QuestionElasticDocument> findByTitleContainingOrContentContaining(String title, String content);
+}
+```
+
+```bat
+gradlew.bat classes
+```
+
+- [ ] **Check** · All four interfaces compile. Live queries are checked in step 13.  
+Next → [6 DTOs](#step-6-dtos)
+
+## Step 6 DTOs
+
+### Question input and output
+
+### 12 QuestionRequestDTO
 
 The client sends a title and content. The service will copy them into `Question`. The arrow shows data flow, not inheritance.
 
 ```text
-+--------------------------+
-|    QuestionRequestDTO    |
-+--------------------------+
-| - String title           |
-| - String content         |
-+--------------------------+
-| + getTitle() : String    |
-| + getContent() : String  |
-+--------------------------+
-             |
-      supplies fields
-             |
-             v
- +------------------------+
- |        Question        |
- +------------------------+
- | - String id            |
- | - String title         |
- +------------------------+
- | + getId()              |
- +------------------------+
++----------------------------+
+|     QuestionRequestDTO     |
++----------------------------+
+| - String title             |
+| - String content           |
++----------------------------+
+| + getTitle()               |
+| + getContent()             |
++----------------------------+
+   |
+   +-- supplies title and content for --> [03] Question
 ```
 
 **`src/main/java/com/example/demo/dto/QuestionRequestDTO.java`**
@@ -460,7 +912,7 @@ public class QuestionRequestDTO {
 }
 ```
 
-### 05 · QuestionResponseDTO.java
+### 13 QuestionResponseDTO
 
 The response contains the generated ID and creation time. The internal view count stays in Mongo.
 
@@ -473,22 +925,11 @@ The response contains the generated ID and creation time. The internal view coun
 | - String content           |
 | - LocalDateTime createdAt  |
 +----------------------------+
-| + getId() : String         |
-| + getTitle() : String      |
-| + getContent() : String    |
+| + getId()                  |
+| + getCreatedAt()           |
 +----------------------------+
-              |
-         fields from
-              |
-              v
-  +------------------------+
-  |        Question        |
-  +------------------------+
-  | - String id            |
-  | - String title         |
-  +------------------------+
-  | + getId()              |
-  +------------------------+
+   |
+   +-- returns selected fields from --> [03] Question
 ```
 
 **`src/main/java/com/example/demo/dto/QuestionResponseDTO.java`**
@@ -516,29 +957,267 @@ public class QuestionResponseDTO {
 }
 ```
 
-### 06 · QuestionAdapter.java
+### Answer input and output
+
+### 14 AnswerRequestDTO
+
+The controller validates the text and requires a question ID. The service does not check whether that question exists.
+
+```text
++----------------------------+
+|      AnswerRequestDTO      |
++----------------------------+
+| - String content           |
+| - String questionId        |
++----------------------------+
+| + getQuestionId()          |
+| + getContent()             |
++----------------------------+
+   |
+   +-- supplies content for --> [04] Answer
+   +-- questionId identifies --> [03] Question
+```
+
+**`src/main/java/com/example/demo/dto/AnswerRequestDTO.java`**
+
+```java
+package com.example.demo.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class AnswerRequestDTO {
+    
+    @NotBlank(message = "Content is required")
+    @Size(min = 10, max = 1000, message = "Content must be between 10 and 1000 characters")
+    private String content;
+
+    @NotBlank(message = "Question ID is required")
+    private String questionId;
+}
+```
+
+### 15 AnswerResponseDTO
+
+The response carries the parent ID, so a client can group answers. The course does not enable reactive Mongo auditing, so answer dates can be null.
+
+```text
++----------------------------+
+|     AnswerResponseDTO      |
++----------------------------+
+| - String id                |
+| - String content           |
+| - String questionId        |
+| - LocalDateTime createdAt  |
+| - LocalDateTime updatedAt  |
++----------------------------+
+| + getId()                  |
+| + getQuestionId()          |
++----------------------------+
+   |
+   +-- returns selected fields from --> [04] Answer
+   +-- questionId identifies --> [03] Question
+```
+
+**`src/main/java/com/example/demo/dto/AnswerResponseDTO.java`**
+
+```java
+package com.example.demo.dto;
+
+import java.time.LocalDateTime;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class AnswerResponseDTO {
+    private String id;
+
+    private String content;
+
+    private String questionId;
+
+    private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
+}
+```
+
+### Like input and output
+
+### 16 LikeRequestDTO
+
+Carry the target and a Boolean vote. The class contains no user ID.
+
+```text
++----------------------------+
+|       LikeRequestDTO       |
++----------------------------+
+| - String targetId          |
+| - String targetType        |
+| - Boolean isLike           |
++----------------------------+
+| + getTargetType()          |
+| + getTargetId()            |
++----------------------------+
+   |
+   +-- supplies vote fields for --> [05] Like
+```
+
+**`src/main/java/com/example/demo/dto/LikeRequestDTO.java`**
+
+```java
+package com.example.demo.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class LikeRequestDTO {
+    
+    @NotBlank(message = "Target ID is required")
+    private String targetId;
+
+    @NotBlank(message = "Target Type is required")
+    private String targetType;
+
+    @NotNull(message = "Is Like is required")
+    private Boolean isLike;
+}
+```
+
+### 17 LikeResponseDTO
+
+Return the stored vote ID and creation time alongside the target.
+
+```text
++----------------------------+
+|      LikeResponseDTO       |
++----------------------------+
+| - String id                |
+| - String targetId          |
+| - String targetType        |
+| - Boolean isLike           |
+| - LocalDateTime createdAt  |
++----------------------------+
+| + getId()                  |
+| + getTargetId()            |
++----------------------------+
+   |
+   +-- returns selected fields from --> [05] Like
+```
+
+**`src/main/java/com/example/demo/dto/LikeResponseDTO.java`**
+
+```java
+package com.example.demo.dto;
+
+import java.time.LocalDateTime;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class LikeResponseDTO {
+    
+    private String id;
+
+    private String targetId;
+
+    private String targetType;
+
+    private Boolean isLike;
+
+    private LocalDateTime createdAt;
+}
+```
+
+### 18 AnswerValidationTest
+
+**Added test** · Run before continuing.
+
+```text
++-------------------------------+
+|      AnswerValidationTest     |
++-------------------------------+
+| ~ requiresTextAndQuestionId() |
++-------------------------------+
+   |
+   +-- validates --> [14] AnswerRequestDTO
+```
+
+**`src/test/java/com/example/demo/AnswerValidationTest.java`**
+
+```java
+package com.example.demo;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.dto.AnswerRequestDTO;
+import jakarta.validation.Validation;
+
+class AnswerValidationTest {
+    @Test
+    void requiresTextAndQuestionId() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            var body = new AnswerRequestDTO();
+            body.setContent("A producer sends a record.");
+            assertFalse(validator.validate(body).isEmpty());
+            body.setQuestionId("Q1");
+            assertTrue(validator.validate(body).isEmpty());
+        }
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*AnswerValidationTest" --rerun-tasks
+```
+
+- [ ] **Check** · The answer passes validation after a question ID is supplied.  
+Next → [7 Adapter and cursor](#step-7-adapter-and-cursor)
+
+## Step 7 Adapter and cursor
+
+### 19 QuestionAdapter
 
 This is where the conversion happens. Follow each builder call from the saved object to the response.
 
 ```text
-  +----------------------------------------------------+
-  |                  QuestionAdapter                   |
-  +----------------------------------------------------+
-  | + toQuestionResponseDTO(...) : QuestionResponseDTO |
-  +----------------------------------------------------+
-                             |
-             +---------------+---------------+
-             |                               |
-           reads                          builds
-             v                               v
-+------------------------+      +------------------------+
-|        Question        |      |  QuestionResponseDTO   |
-+------------------------+      +------------------------+
-| - String id            |      | - String id            |
-| - String title         |      | - String title         |
-+------------------------+      +------------------------+
-| + getId()              |      | + getId()              |
-+------------------------+      +------------------------+
++-----------------------------------+
+|          QuestionAdapter          |
++-----------------------------------+
+| + toQuestionResponseDTO(question) |
++-----------------------------------+
+   |
+   +-- reads --> [03] Question
+   +-- builds --> [13] QuestionResponseDTO
 ```
 
 **`src/main/java/com/example/demo/adapter/QuestionAdapter.java`**
@@ -562,26 +1241,20 @@ public class QuestionAdapter {
 }
 ```
 
-### 07 · CursorUtils.java
+### 20 CursorUtils
 
 The next page starts after the last creation time. Parse the timestamp the same way it was sent.
 
 ```text
-+------------------------------------+
-|            CursorUtils             |
-+------------------------------------+
-| + isValidCursor(...) : boolean     |
-| + parseCursor(...) : LocalDateTime |
-+------------------------------------+
-                  |
-             parses into
-                  |
-                  v
-       +----------------------+
-       |    LocalDateTime     |
-       +----------------------+
-       | + parse(text)        |
-       +----------------------+
++----------------------------+
+|        CursorUtils         |
++----------------------------+
+| + isValidCursor(cursor)    |
+| + parseCursor(cursor)      |
++----------------------------+
+   |
+   +-- parses --> LocalDateTime
+   +-- cursor value comes from --> [13] QuestionResponseDTO
 ```
 
 **`src/main/java/com/example/demo/utils/CursorUtils.java`**
@@ -617,151 +1290,78 @@ public class CursorUtils {
 }
 ```
 
-```bash
-./gradlew classes
-```
+### 21 QuestionMappingTest
 
-<a id="s4"></a>
-
-## Step 4 · Index a saved question for search
-
-Mongo owns the full document. Elasticsearch gets a smaller copy with the same ID.
-
-```bash
-docker compose up -d --wait elastic
-curl -fsS http://localhost:9200/_cluster/health
-```
-
-Insert this one line inside `dependencies { ... }` in `build.gradle`. Reload Gradle.
-
-```groovy
-    implementation 'org.springframework.boot:spring-boot-starter-data-elasticsearch'
-```
-
-### 08 · QuestionElasticDocument.java
-
-The index stores only the fields needed for this search.
+**Added test** · Run before continuing.
 
 ```text
-              +--------------------------+
-              | QuestionElasticDocument  |
-              +--------------------------+
-              | - String id              |
-              | - String title           |
-              | - String content         |
-              +--------------------------+
-              | + getId() : String       |
-              | + getTitle() : String    |
-              | + getContent() : String  |
-              +--------------------------+
-                            |
-             +--------------+---------------+
-             |                              |
-        copies from                    indexed in
-             v                              v
-+------------------------+      +----------------------+
-|        Question        |      |  questions (index)   |
-+------------------------+      +----------------------+
-| - String id            |      | id, title, content   |
-| - String title         |      +----------------------+
-+------------------------+
-| + getId()              |
-+------------------------+
++------------------------------+
+|     QuestionMappingTest      |
++------------------------------+
+| ~ mapsTheTimeUsedForPaging() |
+| ~ rejectsMalformedTime()     |
++------------------------------+
+   |
+   +-- checks mapping --> [19] QuestionAdapter
+   +-- checks cursor --> [20] CursorUtils
 ```
 
-**`src/main/java/com/example/demo/models/QuestionElasticDocument.java`**
+**`src/test/java/com/example/demo/QuestionMappingTest.java`**
 
 ```java
-package com.example.demo.models;
+package com.example.demo;
 
-import org.springframework.data.annotation.Id;
-import org.springframework.data.elasticsearch.annotations.Document;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.adapter.QuestionAdapter;
+import com.example.demo.models.Question;
+import com.example.demo.utils.CursorUtils;
+import java.time.LocalDateTime;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+class QuestionMappingTest {
+    @Test
+    void mapsTheTimeUsedForPaging() {
+        var time = LocalDateTime.of(2026, 1, 1, 10, 30);
+        var q = Question.builder().id("Q1").createdAt(time).build();
+        var dto = QuestionAdapter.toQuestionResponseDTO(q);
+        assertEquals("Q1", dto.getId());
+        assertEquals(time, CursorUtils.parseCursor(dto.getCreatedAt().toString()));
+    }
 
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-@Document(indexName = "questions")
-public class QuestionElasticDocument {
-    
-    @Id
-    private String id;
-
-    private String title;
-
-    private String content;
+    @Test
+    void rejectsMalformedTime() {
+        assertFalse(CursorUtils.isValidCursor("bad"));
+        assertThrows(IllegalArgumentException.class, () -> CursorUtils.parseCursor("bad"));
+    }
 }
 ```
 
-### 09 · QuestionDocumentRepository.java
+```bat
+gradlew.bat test --tests "*QuestionMappingTest" --rerun-tasks
+```
 
-This repository is synchronous. Its search returns a Java `List`.
+- [ ] **Check** · Both tests pass. The service falls back to page one when the cursor is invalid.  
+Next → [8 Search indexing](#step-8-search-indexing)
+
+## Step 8 Search indexing
 
 ```text
-     +--------------------------------------------------+
-     |            QuestionDocumentRepository            |
-     +--------------------------------------------------+
-     | + findByTitleContainingOrContentContaining(...)  |
-     +--------------------------------------------------+
-                               |
-              +----------------+----------------+
-              |                                 |
-           extends                           manages
-              v                                 v
-+--------------------------+      +--------------------------+
-| ElasticsearchRepository  |      | QuestionElasticDocument  |
-+--------------------------+      +--------------------------+
-| + save(document)         |      | - String id              |
-+--------------------------+      | - String title           |
-                                  +--------------------------+
-                                  | + getId()                |
-                                  +--------------------------+
+Question --> QuestionIndexService --> QuestionElasticDocument
+   Q1                                           Q1
 ```
 
-**`src/main/java/com/example/demo/repositories/QuestionDocumentRepository.java`**
-
-```java
-package com.example.demo.repositories;
-
-import java.util.List;
-
-import org.springframework.data.elasticsearch.repository.ElasticsearchRepository;
-
-import com.example.demo.models.QuestionElasticDocument;
-
-public interface QuestionDocumentRepository extends ElasticsearchRepository<QuestionElasticDocument, String> {
-    
-    List<QuestionElasticDocument> findByTitleContainingOrContentContaining(String title, String content);
-}
-```
-
-### 10 · IQuestionIndexService.java
+### 22 IQuestionIndexService
 
 The caller passes a Mongo question to this interface. The implementation decides how to index it.
 
 ```text
-+------------------------------------+
-|       IQuestionIndexService        |
-+------------------------------------+
-| + createQuestionIndex(...) : void  |
-+------------------------------------+
-                  |
-               accepts
-                  |
-                  v
-      +------------------------+
-      |        Question        |
-      +------------------------+
-      | - String id            |
-      | - String title         |
-      +------------------------+
-      | + getId()              |
-      +------------------------+
++--------------------------------------+
+| IQuestionIndexService  <<interface>> |
++--------------------------------------+
+| + createQuestionIndex(question)      |
++--------------------------------------+
+   |
+   +-- accepts --> [03] Question
 ```
 
 **`src/main/java/com/example/demo/services/IQuestionIndexService.java`**
@@ -779,28 +1379,23 @@ public interface IQuestionIndexService {
 }
 ```
 
-### 11 · QuestionIndexService.java
+### 23 QuestionIndexService
 
 Build the search document and call `save`. Copying the ID makes the two representations easy to compare.
 
 ```text
-   +----------------------------------------------------------+
-   |                   QuestionIndexService                   |
-   +----------------------------------------------------------+
-   | - QuestionDocumentRepository questionDocumentRepository  |
-   +----------------------------------------------------------+
-   | + createQuestionIndex(...) : void                        |
-   +----------------------------------------------------------+
-                                 |
-               +-----------------+-----------------+
-               |                                   |
-          implements                             uses
-               v                                   v
-+----------------------------+      +----------------------------+
-|   IQuestionIndexService    |      | QuestionDocumentRepository |
-+----------------------------+      +----------------------------+
-| + createQuestionIndex(...) |      | + save(document)           |
-+----------------------------+      +----------------------------+
++---------------------------------------------------------+
+|                   QuestionIndexService                  |
++---------------------------------------------------------+
+| - QuestionDocumentRepository questionDocumentRepository |
++---------------------------------------------------------+
+| + createQuestionIndex(question)                         |
++---------------------------------------------------------+
+   |
+   +-- implements --> [22] IQuestionIndexService
+   +-- reads --> [03] Question
+   +-- builds --> [06] QuestionElasticDocument
+   +-- saves through --> [11] QuestionDocumentRepository
 ```
 
 **`src/main/java/com/example/demo/services/QuestionIndexService.java`**
@@ -835,75 +1430,116 @@ public class QuestionIndexService implements IQuestionIndexService {
 }
 ```
 
-```bash
-./gradlew bootRun
-```
+### 24 QuestionIndexTest
 
-When Spring starts, run this in B. Expect the `questions` index. A single-node lab can show yellow health. Stop Spring before adding Kafka.
-
-```bash
-curl -fsS 'http://localhost:9200/_cat/indices/questions?v'
-```
-
-<a id="s5"></a>
-
-## Step 5 · Publish and consume a view event
+**Added test** · Run before continuing.
 
 ```text
-GET /questions/{id}
-        |
-        v
-KafkaEventProducer --> view-count-topic
-                              |
-                              v
-                     KafkaEventConsumer
-                              |
-                              v
-                     QuestionRepository.save
++------------------------------+
+|      QuestionIndexTest       |
++------------------------------+
+| ~ keepsMongoIdWhenIndexing() |
++------------------------------+
+   |
+   +-- tests --> [23] QuestionIndexService
+   +-- mocks --> [11] QuestionDocumentRepository
+   +-- captures --> [06] QuestionElasticDocument
 ```
 
-```bash
-docker compose up -d --wait kafka
-docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
-  --bootstrap-server kafka:9092 --create --if-not-exists \
-  --topic view-count-topic --partitions 3 --replication-factor 1
+**`src/test/java/com/example/demo/QuestionIndexTest.java`**
+
+```java
+package com.example.demo;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.models.Question;
+import com.example.demo.models.QuestionElasticDocument;
+import com.example.demo.repositories.QuestionDocumentRepository;
+import com.example.demo.services.QuestionIndexService;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.Mockito.*;
+
+class QuestionIndexTest {
+    @Test
+    void keepsMongoIdWhenIndexing() {
+        var repo = mock(QuestionDocumentRepository.class);
+        var service = new QuestionIndexService(repo);
+        var q = Question.builder().id("Q1").title("Kafka").content("How?").build();
+        service.createQuestionIndex(q);
+        var copy = ArgumentCaptor.forClass(QuestionElasticDocument.class);
+        verify(repo).save(copy.capture());
+        assertEquals("Q1", copy.getValue().getId());
+        assertEquals("Kafka", copy.getValue().getTitle());
+        assertEquals("How?", copy.getValue().getContent());
+    }
+}
 ```
 
-Insert this one line inside `dependencies { ... }` in `build.gradle`. Reload Gradle.
-
-```groovy
-    implementation 'org.springframework.kafka:spring-kafka'
+```bat
+gradlew.bat test --tests "*QuestionIndexTest" --rerun-tasks
 ```
 
-### 12 · ViewCountEvent.java
+- [ ] **Check** · The index receives the original Mongo ID, title and content.  
+Next → [9 Kafka events](#step-9-kafka-events)
 
-Carry the question ID, target type and event time. The event holds an ID, not a nested question.
+## Step 9 Kafka events
 
 ```text
-+----------------------------------+
-|          ViewCountEvent          |
-+----------------------------------+
-| - String targetId                |
-| - String targetType              |
-| - LocalDateTime timestamp        |
-+----------------------------------+
-| + getTargetId() : String         |
-| + getTargetType() : String       |
-| + getTimestamp() : LocalDateTime |
-+----------------------------------+
-                 |
-         targetId refers to
-                 |
-                 v
-     +------------------------+
-     |        Question        |
-     +------------------------+
-     | - String id            |
-     | - String title         |
-     +------------------------+
-     | + getId()              |
-     +------------------------+
+GET question --> producer --> view-count-topic
+                                     |
+                                  consumer
+                                     |
+                          load --> update --> save
 ```
+
+### 25 ViewCountEvent
+
+**5 of 5 · Add views.** Follow the line from `ViewCountEvent` to `Question`. The current producer publishes question views only.
+
+```text
++----------------------------+               +----------------------------+
+|  QuestionElasticDocument   |               |       ViewCountEvent       |
++----------------------------+               +----------------------------+
+| - String id                |               | - String targetId          |
+| - String title             |               | - String targetType        |
+| - String content           |               | - LocalDateTime timestamp  |
++----------------------------+               +----------------------------+
+| + getId()                  |               | + getTargetId()            |
++----------------------------+               +----------------------------+
+       | 0..1                                              | 0..*
+       |                                                   |
+       | same id                 targetId = Question.id    |
+       |               +-----------------------------------+
+       | 1             | 1
++----------------------------+               +----------------------------+
+|          Question          | 1 ------ 0..* |           Answer           |
++----------------------------+               +----------------------------+
+| - String id                |               | - String id                |
+| - String title             |               | - String questionId        |
+| - Integer views            |               | - String content           |
++----------------------------+               +----------------------------+
+| + getId()                  |               | + getQuestionId()          |
++----------------------------+               +----------------------------+
+              | 1                                          | 1
+              |                                            |
+              | QUESTION                                   | ANSWER
+              |                                            |
+              | 0..*                                       | 0..*
+        +---------------------------------------------------------+
+        |                Like  (choose ONE target)                |
+        +---------------------------------------------------------+
+        | - String id                                             |
+        | - String targetType                                     |
+        | - String targetId                                       |
+        | - Boolean isLike                                        |
+        +---------------------------------------------------------+
+        | + getTargetType()                                       |
+        | + getTargetId()                                         |
+        +---------------------------------------------------------+
+```
+
+Two reads of Q1 can publish two events with `targetId = Q1`. The event count describes activity over time. The stored `views` field is updated separately by the consumer.
 
 **`src/main/java/com/example/demo/events/ViewCountEvent.java`**
 
@@ -928,31 +1564,24 @@ public class ViewCountEvent {
 }
 ```
 
-### 13 · KafkaConfig.java
+### 26 KafkaConfig
 
 Create the factories, producer template and listener container. The topic name is shared by producer and consumer.
 
 ```text
-        +------------------------------------+
-        |            KafkaConfig             |
-        +------------------------------------+
-        | - String bootstrapServer           |
-        | - String groupId                   |
-        | + producerFactory()                |
-        | + consumerFactory()                |
-        | + kafkaTemplate()                  |
-        | + kafkaListenerContainerFactory()  |
-        +------------------------------------+
-                           |
-            +--------------+--------------+
-            |                             |
-         creates                       creates
-            v                             v
-+----------------------+      +----------------------+
-|   ProducerFactory    |      |   ConsumerFactory    |
-+----------------------+      +----------------------+
-| + createProducer()   |      | + createConsumer()   |
-+----------------------+      +----------------------+
++-----------------------------------+
+|            KafkaConfig            |
++-----------------------------------+
+| - String bootstrapServer          |
+| - String groupId                  |
+| + TOPIC_NAME = "view-count-topic" |
++-----------------------------------+
+| + kafkaTemplate()                 |
+| + kafkaListenerContainerFactory() |
++-----------------------------------+
+   |
+   +-- creates --> KafkaTemplate
+   +-- configures --> Kafka listener factory
 ```
 
 **`src/main/java/com/example/demo/config/KafkaConfig.java`**
@@ -1034,31 +1663,22 @@ public class KafkaConfig {
 }
 ```
 
-### 14 · KafkaEventProducer.java
+### 27 KafkaEventProducer
 
 The target ID becomes the message key. The method starts the send and returns before acknowledgement.
 
 ```text
-    +------------------------------------------------+
-    |               KafkaEventProducer               |
-    +------------------------------------------------+
-    | - KafkaTemplate<String, Object> kafkaTemplate  |
-    +------------------------------------------------+
-    | + publishViewCountEvent(...) : void            |
-    +------------------------------------------------+
-                             |
-             +---------------+---------------+
-             |                               |
-           sends                          through
-             v                               v
-+------------------------+      +------------------------+
-|     ViewCountEvent     |      |     KafkaTemplate      |
-+------------------------+      +------------------------+
-| - String targetId      |      | + send(...)            |
-| - String targetType    |      +------------------------+
-+------------------------+
-| + getTargetId()        |
-+------------------------+
++-----------------------------------------------+
+|               KafkaEventProducer              |
++-----------------------------------------------+
+| - KafkaTemplate<String, Object> kafkaTemplate |
++-----------------------------------------------+
+| + publishViewCountEvent(event)                |
++-----------------------------------------------+
+   |
+   +-- publishes --> [25] ViewCountEvent
+   +-- uses topic constant from --> [26] KafkaConfig
+   +-- sends through --> KafkaTemplate
 ```
 
 **`src/main/java/com/example/demo/producers/KafkaEventProducer.java`**
@@ -1091,31 +1711,22 @@ public class KafkaEventProducer {
 }
 ```
 
-### 15 · KafkaEventConsumer.java
+### 28 KafkaEventConsumer
 
 Read the question by target ID, update its counter and save it. Watch how the code handles a null counter.
 
 ```text
-      +------------------------------------------+
-      |            KafkaEventConsumer            |
-      +------------------------------------------+
-      | - QuestionRepository questionRepository  |
-      +------------------------------------------+
-      | + handleViewCountEvent(...) : void       |
-      +------------------------------------------+
-                            |
-             +--------------+---------------+
-             |                              |
-         receives                      updates via
-             v                              v
-+------------------------+      +----------------------+
-|     ViewCountEvent     |      |  QuestionRepository  |
-+------------------------+      +----------------------+
-| - String targetId      |      | + findById(id)       |
-| - String targetType    |      | + save(question)     |
-+------------------------+      +----------------------+
-| + getTargetId()        |
-+------------------------+
++-----------------------------------------+
+|            KafkaEventConsumer           |
++-----------------------------------------+
+| - QuestionRepository questionRepository |
++-----------------------------------------+
+| + handleViewCountEvent(event)           |
++-----------------------------------------+
+   |
+   +-- receives --> [25] ViewCountEvent
+   +-- uses listener settings from --> [26] KafkaConfig
+   +-- loads and saves through --> [08] QuestionRepository
 ```
 
 **`src/main/java/com/example/demo/consumers/KafkaEventConsumer.java`**
@@ -1169,43 +1780,86 @@ public class KafkaEventConsumer {
 // ViewCountStrategyFactory
 ```
 
-```bash
-./gradlew classes
+### 29 ViewConsumerTest
+
+**Added test** · Run before continuing.
+
+```text
++------------------------------------------+
+|             ViewConsumerTest             |
++------------------------------------------+
+| ~ firstViewInitializesZeroInCourseCode() |
++------------------------------------------+
+   |
+   +-- tests --> [28] KafkaEventConsumer
+   +-- mocks --> [08] QuestionRepository
+   +-- delivers twice --> [25] ViewCountEvent
 ```
 
-**Predict the result.** The first event changes `null` to `0`. The next changes `0` to `1`. We will verify that behavior with two separate reads.
+**`src/test/java/com/example/demo/ViewConsumerTest.java`**
 
-<a id="s6"></a>
+```java
+package com.example.demo;
 
-## Step 6 · Connect the question service and controller
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.consumers.KafkaEventConsumer;
+import com.example.demo.events.ViewCountEvent;
+import com.example.demo.models.Question;
+import com.example.demo.repositories.QuestionRepository;
+import java.time.LocalDateTime;
+import reactor.core.publisher.Mono;
+import static org.mockito.Mockito.*;
 
-### 16 · IQuestionService.java
+class ViewConsumerTest {
+    @Test
+    void firstViewInitializesZeroInCourseCode() {
+        var repo = mock(QuestionRepository.class);
+        var q = Question.builder().id("Q1").build();
+        when(repo.findById("Q1")).thenReturn(Mono.just(q));
+        when(repo.save(q)).thenReturn(Mono.just(q));
+        var listener = new KafkaEventConsumer(repo);
+        var event = new ViewCountEvent("Q1", "question", LocalDateTime.now());
+
+        listener.handleViewCountEvent(event);
+        assertEquals(Integer.valueOf(0), q.getViews());
+        listener.handleViewCountEvent(event);
+        assertEquals(Integer.valueOf(1), q.getViews());
+        verify(repo, times(2)).save(q);
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*ViewConsumerTest" --rerun-tasks
+```
+
+**Course behavior** · The first event sets a null count to 0. The second sets it to 1. This test reproduces that bug with immediate mock results. Live updates run asynchronously. Concurrent saves can lose increments.
+
+- [ ] **Check** · Two deliveries cause two saves. A future fix should initialize the counter and increment it atomically.  
+Next → [10 Services](#step-10-services)
+
+## Step 10 Services
+
+### Question service
+
+### 30 IQuestionService
 
 Define the operations offered to the controller. `Mono` represents zero or one result. `Flux` can emit several.
 
 ```text
-+------------------------------------------------------------------------+
-|                            IQuestionService                            |
-+------------------------------------------------------------------------+
-| + createQuestion(...) : Mono<QuestionResponseDTO>                      |
-| + searchQuestions(...) : Flux<QuestionResponseDTO>                     |
-| + getAllQuestions(...) : Flux<QuestionResponseDTO>                     |
-| + getQuestionById(...) : Mono<QuestionResponseDTO>                     |
-| + searchQuestionsByElasticsearch(...) : List<QuestionElasticDocument>  |
-+------------------------------------------------------------------------+
-                                     |
-             +-----------------------+-----------------------+
-             |                                               |
-           takes                                    returns via Reactor
-             v                                               v
-+------------------------+                      +------------------------+
-|   QuestionRequestDTO   |                      |  QuestionResponseDTO   |
-+------------------------+                      +------------------------+
-| - String title         |                      | - String id            |
-| - String content       |                      | - String title         |
-+------------------------+                      +------------------------+
-| + getTitle()           |                      | + getId()              |
-+------------------------+                      +------------------------+
++---------------------------------------+
+|    IQuestionService  <<interface>>    |
++---------------------------------------+
+| + createQuestion(...)                 |
+| + getQuestionById(...)                |
+| + getAllQuestions(...)                |
+| + searchQuestionsByElasticsearch(...) |
++---------------------------------------+
+   |
+   +-- accepts --> [12] QuestionRequestDTO
+   +-- emits --> [13] QuestionResponseDTO
+   +-- search also returns --> [06] QuestionElasticDocument
 ```
 
 **`src/main/java/com/example/demo/services/IQuestionService.java`**
@@ -1237,52 +1891,48 @@ public interface IQuestionService {
 }
 ```
 
-Read the next class one method at a time. Trace these calls in the same file.
+### Trace the components you have built
 
 ```text
-                    QuestionService
-                    /             \
-         createQuestion        getQuestionById
-               |                      |
-    QuestionRepository.save      findById
-               |                      |
-    IQuestionIndexService       QuestionAdapter
-               |                      |
-       QuestionAdapter         KafkaEventProducer
+Create   QuestionRepository --> IQuestionIndexService
+                            --> QuestionAdapter
 
-    searchQuestions              --> MongoDB
-    searchQuestionsByElasticsearch --> search index
+Read     QuestionRepository --> QuestionAdapter
+                            --> KafkaEventProducer
+                                     |
+                                  Kafka topic
+                                     |
+                                KafkaEventConsumer
+                                     |
+                              QuestionRepository
 ```
 
-### 17 · QuestionService.java
+### 31 QuestionService
 
 Start with `createQuestion`. It sets timestamps itself. The index write runs inside `map` and can block a reactive thread. Mongo can already hold the question if indexing fails.
 
 ```text
-+----------------------------------------------------------+
-|                     QuestionService                      |
-+----------------------------------------------------------+
-| - QuestionRepository questionRepository                  |
-| - KafkaEventProducer kafkaEventProducer                  |
-| - IQuestionIndexService questionIndexService             |
-| - QuestionDocumentRepository questionDocumentRepository  |
-| + createQuestion(...)                                    |
-| + getQuestionById(...)                                   |
-| + getAllQuestions(...)                                   |
-| + searchQuestions(...)                                   |
-| + searchQuestionsByElasticsearch(...)                    |
-+----------------------------------------------------------+
-                              |
-             +----------------+-----------------+
-             |                                  |
-        implements                            uses
-             v                                  v
-+------------------------+          +----------------------+
-|    IQuestionService    |          |  QuestionRepository  |
-+------------------------+          +----------------------+
-| + createQuestion(...)  |          | + findById(id)       |
-+------------------------+          | + save(question)     |
-                                    +----------------------+
++---------------------------------------------------------+
+|                     QuestionService                     |
++---------------------------------------------------------+
+| - QuestionRepository questionRepository                 |
+| - KafkaEventProducer kafkaEventProducer                 |
+| - IQuestionIndexService questionIndexService            |
+| - QuestionDocumentRepository questionDocumentRepository |
++---------------------------------------------------------+
+| + createQuestion(...)                                   |
+| + getQuestionById(...)                                  |
+| + getAllQuestions(...)                                  |
+| + searchQuestionsByElasticsearch(...)                   |
++---------------------------------------------------------+
+   |
+   +-- implements --> [30] IQuestionService
+   +-- loads and saves through --> [08] QuestionRepository
+   +-- maps with --> [19] QuestionAdapter
+   +-- pages with --> [20] CursorUtils
+   +-- indexes through --> [22] IQuestionIndexService
+   +-- searches through --> [11] QuestionDocumentRepository
+   +-- publishes through --> [27] KafkaEventProducer
 ```
 
 **`src/main/java/com/example/demo/services/QuestionService.java`**
@@ -1389,38 +2039,349 @@ public class QuestionService implements IQuestionService {
 }
 ```
 
-### 18 · QuestionController.java
+### 32 QuestionReadTest
+
+**Added test** · Run before continuing.
+
+```text
++-----------------------------------+
+|          QuestionReadTest         |
++-----------------------------------+
+| ~ openingQuestionPublishesItsId() |
++-----------------------------------+
+   |
+   +-- tests --> [31] QuestionService
+   +-- stubs reads from --> [08] QuestionRepository
+   +-- verifies calls to --> [27] KafkaEventProducer
+```
+
+**`src/test/java/com/example/demo/QuestionReadTest.java`**
+
+```java
+package com.example.demo;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.models.Question;
+import com.example.demo.events.ViewCountEvent;
+import com.example.demo.producers.KafkaEventProducer;
+import com.example.demo.repositories.QuestionRepository;
+import com.example.demo.repositories.QuestionDocumentRepository;
+import com.example.demo.services.IQuestionIndexService;
+import com.example.demo.services.QuestionService;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
+import static org.mockito.Mockito.*;
+
+class QuestionReadTest {
+    @Test
+    void openingQuestionPublishesItsId() {
+        var repo = mock(QuestionRepository.class);
+        var producer = mock(KafkaEventProducer.class);
+        var service = new QuestionService(repo, producer,
+                mock(IQuestionIndexService.class), mock(QuestionDocumentRepository.class));
+        when(repo.findById("Q1")).thenReturn(Mono.just(Question.builder().id("Q1").build()));
+
+        StepVerifier.create(service.getQuestionById("Q1"))
+                .assertNext(dto -> assertEquals("Q1", dto.getId()))
+                .verifyComplete();
+        verify(producer).publishViewCountEvent(
+                argThat((ViewCountEvent event) -> "Q1".equals(event.getTargetId())));
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*QuestionReadTest" --rerun-tasks
+```
+
+### Answer service
+
+### 33 IAnswerService
+
+Define the answer operations before implementing them.
+
+```text
++-------------------------------+
+| IAnswerService  <<interface>> |
++-------------------------------+
+| + createAnswer(...)           |
+| + getAnswerById(...)          |
+| + getAnswersByQuestionId(...) |
++-------------------------------+
+   |
+   +-- accepts --> [14] AnswerRequestDTO
+   +-- emits --> [15] AnswerResponseDTO
+```
+
+**`src/main/java/com/example/demo/services/IAnswerService.java`**
+
+```java
+package com.example.demo.services;
+
+import com.example.demo.dto.AnswerRequestDTO;
+import com.example.demo.dto.AnswerResponseDTO;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+public interface IAnswerService {
+    
+    public Mono<AnswerResponseDTO> createAnswer(AnswerRequestDTO answerRequestDTO);
+
+    public Mono<AnswerResponseDTO> getAnswerById(String id);
+
+    public Mono<AnswerResponseDTO> updateAnswer(String id, AnswerRequestDTO answerRequestDTO);
+
+    public Mono<Void> deleteAnswer(String id);
+
+    public Flux<AnswerResponseDTO> getAllAnswers();
+
+    public Flux<AnswerResponseDTO> getAnswersByQuestionId(String questionId);
+
+    public Mono<Long> getAnswerCountByQuestionId(String questionId);
+
+    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtDesc(String questionId);
+
+    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtAsc(String questionId);
+}
+```
+
+### 34 AnswerService
+
+On creation, save the answer and map the returned document. On update, change only its content.
+
+```text
++-------------------------------------+
+|            AnswerService            |
++-------------------------------------+
+| - AnswerRepository answerRepository |
++-------------------------------------+
+| + createAnswer(...)                 |
+| + getAnswerById(...)                |
+| + getAnswersByQuestionId(...)       |
++-------------------------------------+
+   |
+   +-- implements --> [33] IAnswerService
+   +-- reads and saves through --> [09] AnswerRepository
+   +-- creates --> [04] Answer
+   +-- maps to --> [15] AnswerResponseDTO
+```
+
+**`src/main/java/com/example/demo/services/AnswerService.java`**
+
+```java
+package com.example.demo.services;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import com.example.demo.dto.AnswerRequestDTO;
+import com.example.demo.dto.AnswerResponseDTO;
+import com.example.demo.models.Answer;
+import com.example.demo.repositories.AnswerRepository;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+@Service
+public class AnswerService implements IAnswerService {
+
+    @Autowired
+    private AnswerRepository answerRepository;
+
+    @Override
+    public Mono<AnswerResponseDTO> createAnswer(AnswerRequestDTO answerRequestDTO) {
+        Answer answer = Answer.builder()
+                .content(answerRequestDTO.getContent())
+                .questionId(answerRequestDTO.getQuestionId())
+                .build();
+        
+        return answerRepository.save(answer)
+                .map(this::mapToResponseDTO);
+    }
+
+    @Override
+    public Mono<AnswerResponseDTO> getAnswerById(String id) {
+        return answerRepository.findById(id)
+                .map(this::mapToResponseDTO)
+                .switchIfEmpty(Mono.error(new RuntimeException("Answer not found with id: " + id)));
+    }
+
+    public Mono<AnswerResponseDTO> updateAnswer(String id, AnswerRequestDTO answerRequestDTO) {
+        return answerRepository.findById(id)
+                .flatMap(existingAnswer -> {
+                    existingAnswer.setContent(answerRequestDTO.getContent());
+                    return answerRepository.save(existingAnswer);
+                })
+                .map(this::mapToResponseDTO)
+                .switchIfEmpty(Mono.error(new RuntimeException("Answer not found with id: " + id)));
+    }
+
+    public Mono<Void> deleteAnswer(String id) {
+        return answerRepository.findById(id)
+                .flatMap(answer -> answerRepository.deleteById(id))
+                .switchIfEmpty(Mono.error(new RuntimeException("Answer not found with id: " + id)));
+    }
+
+    public Flux<AnswerResponseDTO> getAllAnswers() {
+        return answerRepository.findAll()
+                .map(this::mapToResponseDTO);
+    }
+
+    public Flux<AnswerResponseDTO> getAnswersByQuestionId(String questionId) {
+        return answerRepository.findByQuestionId(questionId)
+                .map(this::mapToResponseDTO);
+    }
+
+    public Mono<Long> getAnswerCountByQuestionId(String questionId) {
+        return answerRepository.countByQuestionId(questionId);
+    }
+
+    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtDesc(String questionId) {
+        return answerRepository.findByQuestionIdOrderByCreatedAtDesc(questionId)
+                .map(this::mapToResponseDTO);
+    }
+
+    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtAsc(String questionId) {
+        return answerRepository.findByQuestionIdOrderByCreatedAtAsc(questionId)
+                .map(this::mapToResponseDTO);
+    }
+
+    private AnswerResponseDTO mapToResponseDTO(Answer answer) {
+        return AnswerResponseDTO.builder()
+                .id(answer.getId())
+                .content(answer.getContent())
+                .questionId(answer.getQuestionId())
+                .createdAt(answer.getCreatedAt())
+                .updatedAt(answer.getUpdatedAt())
+                .build();
+    }
+}
+```
+
+### 35 AnswerServiceTest
+
+**Added test** · Run before continuing.
+
+```text
++----------------------------+
+|     AnswerServiceTest      |
++----------------------------+
+| ~ returnsTheSavedAnswer()  |
++----------------------------+
+   |
+   +-- tests --> [34] AnswerService
+   +-- mocks --> [09] AnswerRepository
+```
+
+**`src/test/java/com/example/demo/AnswerServiceTest.java`**
+
+```java
+package com.example.demo;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.dto.AnswerRequestDTO;
+import com.example.demo.models.Answer;
+import com.example.demo.repositories.AnswerRepository;
+import com.example.demo.services.AnswerService;
+import org.springframework.test.util.ReflectionTestUtils;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
+import static org.mockito.Mockito.*;
+
+class AnswerServiceTest {
+    @Test
+    void returnsTheSavedAnswer() {
+        var repo = mock(AnswerRepository.class);
+        var service = new AnswerService();
+        ReflectionTestUtils.setField(service, "answerRepository", repo);
+        var body = AnswerRequestDTO.builder()
+                .questionId("Q1").content("Kafka stores records.").build();
+        when(repo.save(any(Answer.class))).thenAnswer(call -> {
+            Answer answer = call.getArgument(0);
+            answer.setId("A1");
+            return Mono.just(answer);
+        });
+        StepVerifier.create(service.createAnswer(body))
+                .assertNext(dto -> {
+                    assertEquals("A1", dto.getId());
+                    assertEquals("Q1", dto.getQuestionId());
+                }).verifyComplete();
+    }
+}
+```
+
+```bat
+gradlew.bat test --tests "*AnswerServiceTest" --rerun-tasks
+```
+
+### Like contract
+
+### 36 ILikeService
+
+Stop at this interface. The export contains no implementation or HTTP controller for likes. Comments and tag support are course exercises.
+
+```text
++-----------------------------+
+| ILikeService  <<interface>> |
++-----------------------------+
+| + createLike(request)       |
+| + toggleLike(...)           |
++-----------------------------+
+   |
+   +-- accepts --> [16] LikeRequestDTO
+   +-- declares results of type --> [17] LikeResponseDTO
+```
+
+**`src/main/java/com/example/demo/services/ILikeService.java`**
+
+```java
+package com.example.demo.services;
+
+import com.example.demo.dto.LikeRequestDTO;
+import com.example.demo.dto.LikeResponseDTO;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+public interface ILikeService {
+    
+    Mono<LikeResponseDTO> createLike(LikeRequestDTO likeRequestDTO);
+    Mono<LikeResponseDTO> countLikesByTargetIdAndTargetType(String targetId, String targetType);
+    Mono<LikeResponseDTO> countDisLikesByTargetIdAndTargetType(String targetId, String targetType);
+    Mono<LikeResponseDTO> toggleLike(String targetId, String targetType, Boolean isLike);
+
+}
+```
+
+- [ ] **Check** · Question reads publish an event. The saved answer retains its question ID. No like implementation is required for startup.  
+Next → [11 Controllers](#step-11-controllers)
+
+## Step 11 Controllers
+
+### 37 QuestionController
 
 Expose the service at `/api/questions`. The tag and delete methods still throw `UnsupportedOperationException`. The POST has no `@Valid` or explicit 201 status.
 
 ```text
-+----------------------------------------+
-|           QuestionController           |
-+----------------------------------------+
-| - IQuestionService questionService     |
-| + createQuestion(...)                  |
-| + getQuestionById(...)                 |
-| + getAllQuestions(...)                 |
-| + searchQuestions(...)                 |
-| + searchQuestionsByElasticsearch(...)  |
-+----------------------------------------+
-                    |
-                  calls
-                    |
-                    v
-        +------------------------+
-        |    IQuestionService    |
-        +------------------------+
-        | + createQuestion(...)  |
-        +------------------------+
-                     |
-               implemented by
-                     v
-       +----------------------------+
-       |      QuestionService       |
-       +----------------------------+
-       | + createQuestion(...)      |
-       +----------------------------+
++---------------------------------------+
+|           QuestionController          |
++---------------------------------------+
+| - IQuestionService questionService    |
++---------------------------------------+
+| + createQuestion(...)                 |
+| + getQuestionById(...)                |
+| + getAllQuestions(...)                |
+| + searchQuestionsByElasticsearch(...) |
++---------------------------------------+
+   |
+   +-- injects --> [30] IQuestionService
+   +-- Spring supplies --> [31] QuestionService
+   +-- accepts --> [12] QuestionRequestDTO
+   +-- returns --> [13] QuestionResponseDTO
+   +-- search also returns --> [06] QuestionElasticDocument
 ```
 
 **`src/main/java/com/example/demo/controllers/QuestionController.java`**
@@ -1517,552 +2478,24 @@ public class QuestionController {
 }
 ```
 
-Spring injects `QuestionService` through `IQuestionService`. Start the server in A. Wait for Kafka partition assignment before reading a question.
-
-```bash
-./gradlew bootRun
-```
-
-### Ask one question
-
-In B, use Bash and jq. Keep this shell open through step 7.
-
-```bash
-API=http://localhost:8080/api
-JSON='Content-Type: application/json'
-BODY=$(curl -fsS "$API/questions" -H "$JSON" \
-  -d '{"title":"How does Kafka work?","content":"Explain how a consumer receives a message."}')
-echo "$BODY" | jq
-Q=$(echo "$BODY" | jq -er .id)
-echo "$Q"
-```
-
-Expect HTTP 200. Your ID and timestamp will differ.
-
-```json
-{
-  "id": "66531d57b10a532d4a0b05a1",
-  "title": "How does Kafka work?",
-  "content": "Explain how a consumer receives a message.",
-  "createdAt": "2026-01-01T10:00:00"
-}
-```
-
-### Find the same ID in both stores
-
-```bash
-curl -fsS "$API/questions/search?query=Kafka&page=0&size=10" | jq
-curl -fsS "$API/questions/elasticsearch?query=kafka" | jq
-curl -fsS "http://localhost:9200/questions/_doc/$Q" | jq ._source
-```
-
-Both searches return arrays. If the second is empty, retry after the index refresh. The exact-ID lookup shows the indexed document.
-
-### Read once and inspect the counter
-
-```bash
-showViews() {
-  docker compose exec -T mongo mongosh quora_db --quiet --eval \
-    "db.questions.findOne({_id:ObjectId('$Q')},{views:1})"
-}
-curl -fsS "$API/questions/$Q" | jq
-# Wait for "View count incremented" in A.
-showViews
-```
-
-Wait for the first update before repeating the GET. If the worker is still running, repeat only `showViews`.
-
-```bash
-curl -fsS "$API/questions/$Q" | jq
-# Wait for the second update in A.
-showViews
-```
-
-The two completed events should leave `views: 1`. Concurrent reads can overwrite each other because this code loads and saves the document separately. The HTTP response does not wait for the consumer.
-
-### Move to the next page
-
-```bash
-curl -fsS "$API/questions" -H "$JSON" \
-  -d '{"title":"What is a consumer group?","content":"Show how partitions are shared."}' | jq
-FIRST=$(curl -fsS "$API/questions?size=1")
-echo "$FIRST" | jq
-CURSOR=$(echo "$FIRST" | jq -er '.[0].createdAt')
-curl -fsSG "$API/questions" --data-urlencode "cursor=$CURSOR" \
-  --data-urlencode size=1 | jq
-```
-
-The second page should have a different ID. Invalid cursors return the first page. Questions with identical timestamps can be skipped. Stop Spring in A.
-
-<a id="s7"></a>
-
-## Step 7 · Attach answers to the question
-
-```text
-+----------------+          +--------------------+
-|    Question    | 1   0..* |       Answer       |
-+----------------+          +--------------------+
-| - String id    |<---------| - String questionId|
-+----------------+          | - String content   |
-                            +--------------------+
-```
-
-### 19 · Answer.java
-
-One answer stores one question ID. No embedded list or database foreign key is created.
-
-```text
-             +----------------------------+
-             |           Answer           |
-             +----------------------------+
-             | - String id                |
-             | - String content           |
-             | - String questionId        |
-             | - LocalDateTime createdAt  |
-             | - LocalDateTime updatedAt  |
-             +----------------------------+
-             | + getId() : String         |
-             | + getContent() : String    |
-             | + getQuestionId() : String |
-             +----------------------------+
-                            |
-             +--------------+---------------+
-             |                              |
-   questionId refers to                 stored in
-             v                              v
-+------------------------+      +----------------------+
-|        Question        |      |  answers (MongoDB)   |
-+------------------------+      +----------------------+
-| - String id            |      | _id, questionId      |
-| - String title         |      | content, timestamps  |
-+------------------------+      +----------------------+
-| + getId()              |
-+------------------------+
-```
-
-**`src/main/java/com/example/demo/models/Answer.java`**
-
-```java
-package com.example.demo.models;
-
-import java.time.LocalDateTime;
-
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.Id;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.mongodb.core.index.Indexed;
-import org.springframework.data.mongodb.core.mapping.Document;
-
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-@Document(collection = "answers")
-public class Answer {
-
-    @Id
-    private String id;
-
-    @NotBlank(message = "Content is required")
-    @Size(min = 10, max = 1000, message = "Content must be between 10 and 1000 characters")
-    private String content;
-
-    @Indexed
-    private String questionId;
-
-
-    @CreatedDate
-    @Indexed
-    private LocalDateTime createdAt;
-
-    @LastModifiedDate
-    private LocalDateTime updatedAt;
-}
-```
-
-### 20 · AnswerRequestDTO.java
-
-The controller validates the text and requires a question ID. The service does not check whether that question exists.
-
-```text
-+----------------------------+
-|      AnswerRequestDTO      |
-+----------------------------+
-| - String content           |
-| - String questionId        |
-+----------------------------+
-| + getContent() : String    |
-| + getQuestionId() : String |
-+----------------------------+
-              |
-       supplies fields
-              |
-              v
-  +------------------------+
-  |         Answer         |
-  +------------------------+
-  | - String id            |
-  | - String content       |
-  +------------------------+
-  | + getId()              |
-  +------------------------+
-```
-
-**`src/main/java/com/example/demo/dto/AnswerRequestDTO.java`**
-
-```java
-package com.example.demo.dto;
-
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class AnswerRequestDTO {
-    
-    @NotBlank(message = "Content is required")
-    @Size(min = 10, max = 1000, message = "Content must be between 10 and 1000 characters")
-    private String content;
-
-    @NotBlank(message = "Question ID is required")
-    private String questionId;
-}
-```
-
-### 21 · AnswerResponseDTO.java
-
-The response carries the parent ID, so a client can group answers. The course does not enable reactive Mongo auditing, so answer dates can be null.
-
-```text
-+----------------------------+
-|     AnswerResponseDTO      |
-+----------------------------+
-| - String id                |
-| - String content           |
-| - String questionId        |
-| - LocalDateTime createdAt  |
-| - LocalDateTime updatedAt  |
-+----------------------------+
-| + getId() : String         |
-| + getContent() : String    |
-| + getQuestionId() : String |
-+----------------------------+
-              |
-         fields from
-              |
-              v
-  +------------------------+
-  |         Answer         |
-  +------------------------+
-  | - String id            |
-  | - String content       |
-  +------------------------+
-  | + getId()              |
-  +------------------------+
-```
-
-**`src/main/java/com/example/demo/dto/AnswerResponseDTO.java`**
-
-```java
-package com.example.demo.dto;
-
-import java.time.LocalDateTime;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class AnswerResponseDTO {
-    private String id;
-
-    private String content;
-
-    private String questionId;
-
-    private LocalDateTime createdAt;
-
-    private LocalDateTime updatedAt;
-}
-```
-
-### 22 · AnswerRepository.java
-
-The repository derives queries from method names. Find and count use the same question ID.
-
-```text
-+------------------------------------------------------------+
-|                      AnswerRepository                      |
-+------------------------------------------------------------+
-| + findByQuestionId(...) : Flux<Answer>                     |
-| + countByQuestionId(...) : Mono<Long>                      |
-| + findByQuestionIdOrderByCreatedAtDesc(...) : Flux<Answer> |
-| + findByQuestionIdOrderByCreatedAtAsc(...) : Flux<Answer>  |
-+------------------------------------------------------------+
-                               |
-              +----------------+-----------------+
-              |                                  |
-           extends                            manages
-              v                                  v
-+--------------------------+        +------------------------+
-| ReactiveMongoRepository  |        |         Answer         |
-+--------------------------+        +------------------------+
-| + findById(id)           |        | - String id            |
-+--------------------------+        | - String content       |
-                                    +------------------------+
-                                    | + getId()              |
-                                    +------------------------+
-```
-
-**`src/main/java/com/example/demo/repositories/AnswerRepository.java`**
-
-```java
-package com.example.demo.repositories;
-
-import org.springframework.data.mongodb.repository.ReactiveMongoRepository;
-import org.springframework.stereotype.Repository;
-
-import com.example.demo.models.Answer;
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
-
-@Repository
-public interface AnswerRepository extends ReactiveMongoRepository<Answer, String> {
-    
-    Flux<Answer> findByQuestionId(String questionId);
-    
-    Mono<Long> countByQuestionId(String questionId);
-    
-    Flux<Answer> findByQuestionIdOrderByCreatedAtDesc(String questionId);
-    
-    Flux<Answer> findByQuestionIdOrderByCreatedAtAsc(String questionId);
-}
-```
-
-### 23 · IAnswerService.java
-
-Define the answer operations before implementing them.
-
-```text
-    +------------------------------------------------+
-    |                 IAnswerService                 |
-    +------------------------------------------------+
-    | + createAnswer(...) : Mono<AnswerResponseDTO>  |
-    | + getAnswerById(...) : Mono<AnswerResponseDTO> |
-    | + updateAnswer(...) : Mono<AnswerResponseDTO>  |
-    | + deleteAnswer(...) : Mono<Void>               |
-    | + getAllAnswers() : Flux<AnswerResponseDTO>    |
-    +------------------------------------------------+
-                             |
-             +---------------+---------------+
-             |                               |
-          accepts                          emits
-             v                               v
-+------------------------+      +------------------------+
-|    AnswerRequestDTO    |      |   AnswerResponseDTO    |
-+------------------------+      +------------------------+
-| - String content       |      | - String id            |
-| - String questionId    |      | - String content       |
-+------------------------+      +------------------------+
-| + getContent()         |      | + getId()              |
-+------------------------+      +------------------------+
-```
-
-**`src/main/java/com/example/demo/services/IAnswerService.java`**
-
-```java
-package com.example.demo.services;
-
-import com.example.demo.dto.AnswerRequestDTO;
-import com.example.demo.dto.AnswerResponseDTO;
-
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
-
-public interface IAnswerService {
-    
-    public Mono<AnswerResponseDTO> createAnswer(AnswerRequestDTO answerRequestDTO);
-
-    public Mono<AnswerResponseDTO> getAnswerById(String id);
-
-    public Mono<AnswerResponseDTO> updateAnswer(String id, AnswerRequestDTO answerRequestDTO);
-
-    public Mono<Void> deleteAnswer(String id);
-
-    public Flux<AnswerResponseDTO> getAllAnswers();
-
-    public Flux<AnswerResponseDTO> getAnswersByQuestionId(String questionId);
-
-    public Mono<Long> getAnswerCountByQuestionId(String questionId);
-
-    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtDesc(String questionId);
-
-    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtAsc(String questionId);
-}
-```
-
-### 24 · AnswerService.java
-
-On creation, save the answer and map the returned document. On update, change only its content.
-
-```text
-     +------------------------------------------------+
-     |                 AnswerService                  |
-     +------------------------------------------------+
-     | - AnswerRepository answerRepository            |
-     +------------------------------------------------+
-     | + createAnswer(...) : Mono<AnswerResponseDTO>  |
-     | + getAnswerById(...) : Mono<AnswerResponseDTO> |
-     | + updateAnswer(...) : Mono<AnswerResponseDTO>  |
-     | + deleteAnswer(...) : Mono<Void>               |
-     | + getAllAnswers() : Flux<AnswerResponseDTO>    |
-     +------------------------------------------------+
-                              |
-             +----------------+---------------+
-             |                                |
-        implements                          uses
-             v                                v
-+------------------------+      +--------------------------+
-|     IAnswerService     |      |     AnswerRepository     |
-+------------------------+      +--------------------------+
-| + createAnswer(...)    |      | + findByQuestionId(...)  |
-+------------------------+      +--------------------------+
-```
-
-**`src/main/java/com/example/demo/services/AnswerService.java`**
-
-```java
-package com.example.demo.services;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-
-import com.example.demo.dto.AnswerRequestDTO;
-import com.example.demo.dto.AnswerResponseDTO;
-import com.example.demo.models.Answer;
-import com.example.demo.repositories.AnswerRepository;
-
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
-
-@Service
-public class AnswerService implements IAnswerService {
-
-    @Autowired
-    private AnswerRepository answerRepository;
-
-    @Override
-    public Mono<AnswerResponseDTO> createAnswer(AnswerRequestDTO answerRequestDTO) {
-        Answer answer = Answer.builder()
-                .content(answerRequestDTO.getContent())
-                .questionId(answerRequestDTO.getQuestionId())
-                .build();
-        
-        return answerRepository.save(answer)
-                .map(this::mapToResponseDTO);
-    }
-
-    @Override
-    public Mono<AnswerResponseDTO> getAnswerById(String id) {
-        return answerRepository.findById(id)
-                .map(this::mapToResponseDTO)
-                .switchIfEmpty(Mono.error(new RuntimeException("Answer not found with id: " + id)));
-    }
-
-    public Mono<AnswerResponseDTO> updateAnswer(String id, AnswerRequestDTO answerRequestDTO) {
-        return answerRepository.findById(id)
-                .flatMap(existingAnswer -> {
-                    existingAnswer.setContent(answerRequestDTO.getContent());
-                    return answerRepository.save(existingAnswer);
-                })
-                .map(this::mapToResponseDTO)
-                .switchIfEmpty(Mono.error(new RuntimeException("Answer not found with id: " + id)));
-    }
-
-    public Mono<Void> deleteAnswer(String id) {
-        return answerRepository.findById(id)
-                .flatMap(answer -> answerRepository.deleteById(id))
-                .switchIfEmpty(Mono.error(new RuntimeException("Answer not found with id: " + id)));
-    }
-
-    public Flux<AnswerResponseDTO> getAllAnswers() {
-        return answerRepository.findAll()
-                .map(this::mapToResponseDTO);
-    }
-
-    public Flux<AnswerResponseDTO> getAnswersByQuestionId(String questionId) {
-        return answerRepository.findByQuestionId(questionId)
-                .map(this::mapToResponseDTO);
-    }
-
-    public Mono<Long> getAnswerCountByQuestionId(String questionId) {
-        return answerRepository.countByQuestionId(questionId);
-    }
-
-    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtDesc(String questionId) {
-        return answerRepository.findByQuestionIdOrderByCreatedAtDesc(questionId)
-                .map(this::mapToResponseDTO);
-    }
-
-    public Flux<AnswerResponseDTO> getAnswersByQuestionIdOrderByCreatedAtAsc(String questionId) {
-        return answerRepository.findByQuestionIdOrderByCreatedAtAsc(questionId)
-                .map(this::mapToResponseDTO);
-    }
-
-    private AnswerResponseDTO mapToResponseDTO(Answer answer) {
-        return AnswerResponseDTO.builder()
-                .id(answer.getId())
-                .content(answer.getContent())
-                .questionId(answer.getQuestionId())
-                .createdAt(answer.getCreatedAt())
-                .updatedAt(answer.getUpdatedAt())
-                .build();
-    }
-}
-```
-
-### 25 · AnswerController.java
+### 38 AnswerController
 
 This controller injects the concrete service. It explicitly returns 201 when an answer is created.
 
 ```text
-+----------------------------------------------------------------+
-|                        AnswerController                        |
-+----------------------------------------------------------------+
-| - AnswerService answerService                                  |
-+----------------------------------------------------------------+
-| + createAnswer(...) : Mono<ResponseEntity<AnswerResponseDTO>>  |
-| + getAnswerById(...) : Mono<ResponseEntity<AnswerResponseDTO>> |
-| + updateAnswer(...) : Mono<ResponseEntity<AnswerResponseDTO>>  |
-| + deleteAnswer(...) : Mono<ResponseEntity<Void>>               |
-| + getAllAnswers() : Flux<AnswerResponseDTO>                    |
-+----------------------------------------------------------------+
-                                |
-                              calls
-                                |
-                                v
-                    +------------------------+
-                    |     AnswerService      |
-                    +------------------------+
-                    | + createAnswer(...)    |
-                    +------------------------+
++-------------------------------+
+|        AnswerController       |
++-------------------------------+
+| - AnswerService answerService |
++-------------------------------+
+| + createAnswer(...)           |
+| + getAnswerById(...)          |
+| + getAnswersByQuestionId(...) |
++-------------------------------+
+   |
+   +-- injects directly --> [34] AnswerService
+   +-- accepts --> [14] AnswerRequestDTO
+   +-- returns --> [15] AnswerResponseDTO
 ```
 
 **`src/main/java/com/example/demo/controllers/AnswerController.java`**
@@ -2155,332 +2588,191 @@ public class AnswerController {
 }
 ```
 
-```bash
-./gradlew bootRun
-```
+### 39 QuestionHttpTest
 
-In B, reuse `Q`. The request body must contain the actual ID.
-
-```bash
-answerBody() {
-  jq -nc --arg q "$Q" --arg text "$1" '{questionId:$q,content:$text}'
-}
-A=$(curl -fsS "$API/answers" -H "$JSON" \
-  -d "$(answerBody 'A consumer reads messages from a topic.')" | jq -er .id)
-curl -fsS "$API/answers/$A" | jq
-curl -fsS -X PUT "$API/answers/$A" -H "$JSON" \
-  -d "$(answerBody 'A consumer reads records from assigned partitions.')" | jq
-curl -fsS "$API/answers/question/$Q" | jq
-curl -fsS "$API/answers/question/$Q/count"
-```
-
-Expect the edited text and count `1` on a new question. For an invalid request, try the following. Expect HTTP 400.
-
-```bash
-curl -i "$API/answers" -H "$JSON" -d '{"content":"short"}' 
-```
-
-**Deletion caveat.** `deleteById` completes without a value. The following `switchIfEmpty` can report an error even after deletion. The controller then returns 404. Keep the answer for now. Stop Spring.
-
-<a id="s8"></a>
-
-## Step 8 · Add the supplied like model and contract
-
-### 26 · Like.java
-
-A target type tells you which collection owns the target ID. These are possible references, not two mandatory links.
+**Added test** · Run before continuing.
 
 ```text
-              +----------------------------+
-              |            Like            |
-              +----------------------------+
-              | - String id                |
-              | - String targetId          |
-              | - String targetType        |
-              | - Boolean isLike           |
-              | - LocalDateTime createdAt  |
-              +----------------------------+
-                             |
-             +---------------+---------------+
-             |                               |
-        QUESTION or                       ANSWER
-             v                               v
-+------------------------+      +------------------------+
-|        Question        |      |         Answer         |
-+------------------------+      +------------------------+
-| - String id            |      | - String id            |
-| - String title         |      | - String content       |
-+------------------------+      +------------------------+
-| + getId()              |      | + getId()              |
-+------------------------+      +------------------------+
++-------------------------------------+
+|           QuestionHttpTest          |
++-------------------------------------+
+| ~ postReturnsTheCourseStatusAndId() |
++-------------------------------------+
+   |
+   +-- tests --> [37] QuestionController
+   +-- mocks --> [30] IQuestionService
 ```
 
-**`src/main/java/com/example/demo/models/Like.java`**
+**`src/test/java/com/example/demo/QuestionHttpTest.java`**
 
 ```java
-package com.example.demo.models;
+package com.example.demo;
 
-import java.time.LocalDateTime;
-
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-@Document(collection = "likes")
-public class Like {
-
-    @Id
-    private String id;
-
-    private String targetId;
-
-    // TODO: Add enum for targetType
-    private String targetType; // QUESTION, ANSWER
-
-    private Boolean isLike; 
-
-    @CreatedDate
-    private LocalDateTime createdAt;
-
-}
-
-// web
-
-// mobile
-```
-
-### 27 · LikeRequestDTO.java
-
-Carry the target and a Boolean vote. The class contains no user ID.
-
-```text
-+----------------------+
-|    LikeRequestDTO    |
-+----------------------+
-| - String targetId    |
-| - String targetType  |
-| - Boolean isLike     |
-+----------------------+
-           |
-       describes
-           |
-           v
-+----------------------+
-|         Like         |
-+----------------------+
-| - String id          |
-| - String targetId    |
-+----------------------+
-```
-
-**`src/main/java/com/example/demo/dto/LikeRequestDTO.java`**
-
-```java
-package com.example.demo.dto;
-
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class LikeRequestDTO {
-    
-    @NotBlank(message = "Target ID is required")
-    private String targetId;
-
-    @NotBlank(message = "Target Type is required")
-    private String targetType;
-
-    @NotNull(message = "Is Like is required")
-    private Boolean isLike;
-}
-```
-
-### 28 · LikeResponseDTO.java
-
-Return the stored vote ID and creation time alongside the target.
-
-```text
-+----------------------------+
-|      LikeResponseDTO       |
-+----------------------------+
-| - String id                |
-| - String targetId          |
-| - String targetType        |
-| - Boolean isLike           |
-| - LocalDateTime createdAt  |
-+----------------------------+
-              |
-         fields from
-              |
-              v
-   +----------------------+
-   |         Like         |
-   +----------------------+
-   | - String id          |
-   | - String targetId    |
-   +----------------------+
-```
-
-**`src/main/java/com/example/demo/dto/LikeResponseDTO.java`**
-
-```java
-package com.example.demo.dto;
-
-import java.time.LocalDateTime;
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class LikeResponseDTO {
-    
-    private String id;
-
-    private String targetId;
-
-    private String targetType;
-
-    private Boolean isLike;
-
-    private LocalDateTime createdAt;
-}
-```
-
-### 29 · LikeRepository.java
-
-The repository currently inherits basic Mongo operations.
-
-```text
-                 +----------------------+
-                 |    LikeRepository    |
-                 +----------------------+
-                 | + save(like)         |
-                 | + findById(id)       |
-                 +----------------------+
-                             |
-              +--------------+----------------+
-              |                               |
-           extends                         manages
-              v                               v
-+--------------------------+      +----------------------+
-| ReactiveMongoRepository  |      |         Like         |
-+--------------------------+      +----------------------+
-| + findById(id)           |      | - String id          |
-+--------------------------+      | - String targetId    |
-                                  +----------------------+
-```
-
-**`src/main/java/com/example/demo/repositories/LikeRepository.java`**
-
-```java
-package com.example.demo.repositories;
-
-import org.springframework.data.mongodb.repository.ReactiveMongoRepository;
-import org.springframework.stereotype.Repository;
-
-import com.example.demo.models.Like;
-
-@Repository
-public interface LikeRepository extends ReactiveMongoRepository<Like, String> {
-    
-}
-```
-
-### 30 · ILikeService.java
-
-Stop at this interface. The export contains no implementation or HTTP controller for likes. Comments and tag support are course exercises.
-
-```text
-+----------------------------------------------------------------------+
-|                             ILikeService                             |
-+----------------------------------------------------------------------+
-| + createLike(...) : Mono<LikeResponseDTO>                            |
-| + countLikesByTargetIdAndTargetType(...) : Mono<LikeResponseDTO>     |
-| + countDisLikesByTargetIdAndTargetType(...) : Mono<LikeResponseDTO>  |
-| + toggleLike(...) : Mono<LikeResponseDTO>                            |
-+----------------------------------------------------------------------+
-                                    |
-            +-----------------------+-----------------------+
-            |                                               |
-         accepts                                          emits
-            v                                               v
-+----------------------+                        +----------------------+
-|    LikeRequestDTO    |                        |   LikeResponseDTO    |
-+----------------------+                        +----------------------+
-| - String targetId    |                        | - String id          |
-| - String targetType  |                        | - String targetId    |
-+----------------------+                        +----------------------+
-```
-
-**`src/main/java/com/example/demo/services/ILikeService.java`**
-
-```java
-package com.example.demo.services;
-
-import com.example.demo.dto.LikeRequestDTO;
-import com.example.demo.dto.LikeResponseDTO;
-
-import reactor.core.publisher.Flux;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import com.example.demo.controllers.QuestionController;
+import com.example.demo.dto.QuestionRequestDTO;
+import com.example.demo.dto.QuestionResponseDTO;
+import com.example.demo.services.IQuestionService;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.http.MediaType;
 import reactor.core.publisher.Mono;
+import static org.mockito.Mockito.*;
 
-public interface ILikeService {
-    
-    Mono<LikeResponseDTO> createLike(LikeRequestDTO likeRequestDTO);
-    Mono<LikeResponseDTO> countLikesByTargetIdAndTargetType(String targetId, String targetType);
-    Mono<LikeResponseDTO> countDisLikesByTargetIdAndTargetType(String targetId, String targetType);
-    Mono<LikeResponseDTO> toggleLike(String targetId, String targetType, Boolean isLike);
-
+class QuestionHttpTest {
+    @Test
+    void postReturnsTheCourseStatusAndId() {
+        var service = mock(IQuestionService.class);
+        when(service.createQuestion(any(QuestionRequestDTO.class)))
+                .thenReturn(Mono.just(QuestionResponseDTO.builder().id("Q1").build()));
+        var web = WebTestClient.bindToController(new QuestionController(service)).build();
+        web.post().uri("/api/questions")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(QuestionRequestDTO.builder()
+                        .title("How does Kafka work?")
+                        .content("Explain a consumer group.").build())
+                .exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.id").isEqualTo("Q1");
+    }
 }
 ```
 
-```bash
-./gradlew classes
+```bat
+gradlew.bat test --tests "*QuestionHttpTest" --rerun-tasks
 ```
 
-<a id="s9"></a>
+### Run all isolated tests
 
-## Step 9 · Run the supplied test and Docker image
+```bat
+gradlew.bat clean test --tests "*Test"
+start "" "build\reports\tests\test\index.html"
+```
 
-### 31 · QuoraAppApplicationTests.java
+- [ ] **Check** · 10 tests across nine added classes. The filter excludes the course context test ending in `Tests`.  
+Next → [12 Docker dependencies](#step-12-docker-dependencies)
 
-This context test checks Spring startup. Keep the three backing services running. The cURL sequence above checks actual API behavior.
+## Step 12 Docker dependencies
+
+Use Docker Desktop with Linux containers. Give the supporting services about 6 GB of memory. All exposed data ports bind to localhost. Use synthetic data.
 
 ```text
-+--------------------------+
-| QuoraAppApplicationTests |
-+--------------------------+
-| ~ contextLoads() : void  |
-+--------------------------+
-             |
-           loads
-             |
-             v
- +------------------------+
- |  QuoraAppApplication   |
- +------------------------+
- | + main(String[] args)  |
- +------------------------+
+Local JVM :8080
+    +-- localhost:27017 --> MongoDB
+    +-- localhost:9200  --> Elasticsearch
+    +-- localhost:9092  --> Kafka host listener
+
+Docker app uses mongo:27017, elastic:9200 and kafka:9092.
+```
+
+**`compose.yaml`**
+
+```yaml
+name: quora-course
+services:
+  mongo:
+    image: mongo:7
+    ports:
+    - 127.0.0.1:27017:27017
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+      interval: 5s
+      timeout: 5s
+      retries: 45
+    volumes:
+    - mongo-data:/data/db
+  kafka:
+    image: apache/kafka:3.9.1
+    ports:
+    - 127.0.0.1:9092:29092
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+      interval: 5s
+      timeout: 5s
+      retries: 45
+    environment:
+      KAFKA_NODE_ID: '1'
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: '1'
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: '1'
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: '1'
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: '0'
+      KAFKA_NUM_PARTITIONS: '6'
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+  elastic:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.18.3
+    ports:
+    - 127.0.0.1:9200:9200
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - curl -fsS http://localhost:9200/_cluster/health | grep -Eq "yellow|green"
+      interval: 5s
+      timeout: 5s
+      retries: 45
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+    - es-data:/usr/share/elasticsearch/data
+  app:
+    image: quora:local-v1
+    profiles:
+    - app
+    build: .
+    ports:
+    - 127.0.0.1:8080:8080
+    depends_on:
+      mongo:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      elastic:
+        condition: service_healthy
+    environment:
+      MONGODB_HOST: mongo
+      ELASTICSEARCH_URIS: http://elastic:9200
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      JAVA_TOOL_OPTIONS: -Duser.timezone=UTC
+volumes:
+  mongo-data: {}
+  es-data: {}
+```
+
+```bat
+docker compose config --quiet
+docker compose up -d --wait mongo elastic kafka
+docker compose ps
+docker compose exec -T mongo mongosh --quiet --eval "db.adminCommand({ping:1})"
+curl.exe -fsS http://localhost:9200/_cluster/health
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic view-count-topic --partitions 3 --replication-factor 1
+```
+
+Expect Mongo `ok: 1` and Elasticsearch yellow or green. Three partitions match the configured listener concurrency.
+
+### 40 QuoraAppApplicationTests
+
+This context test checks Spring startup. Keep the three backing services running. The next step checks API behavior over HTTP.
+
+```text
++----------------------------+
+|  QuoraAppApplicationTests  |
++----------------------------+
+| ~ contextLoads()           |
++----------------------------+
+   |
+   +-- loads --> [01] QuoraAppApplication
+   +-- connects to --> MongoDB, Elasticsearch, Kafka
 ```
 
 **`src/test/java/com/example/demo/QuoraAppApplicationTests.java`**
@@ -2501,12 +2793,120 @@ class QuoraAppApplicationTests {
 }
 ```
 
-```bash
-docker compose up -d --wait mongo elastic kafka
-./gradlew clean test bootJar
+```bat
+gradlew.bat clean test bootJar
+start "" "build\reports\tests\test\index.html"
+dir build\libs\quora.jar
 ```
 
-Expect `BUILD SUCCESSFUL`. The test report is `build/reports/tests/test/index.html`. Save the original Dockerfile at the project root. Keep `gradlew` in LF format.
+- [ ] **Check** · 11 tests including context startup. Keep the three backing services running.  
+Next → [13 Local API](#step-13-local-api)
+
+## Step 13 Local API
+
+**CMD 1** · Start Spring. Wait for Kafka partition assignment before reading a question.
+
+```bat
+gradlew.bat bootRun
+```
+
+**CMD 2** · Keep this window open for all requests.
+
+```bat
+set "API=http://127.0.0.1:8080/api"
+curl.exe -fsS http://127.0.0.1:8080/actuator/health/readiness
+```
+
+### API walkthrough
+
+Run one command at a time. At each prompt paste the returned `id` without quotation marks. Repeat this section with fresh IDs for Docker and Kubernetes.
+
+**1 · Ask and search**
+
+```bat
+curl.exe -i "%API%/questions" -H "Content-Type: application/json" -d "{\"title\":\"How does Kafka work?\",\"content\":\"Explain how a consumer receives a message.\"}"
+```
+
+```bat
+set /p "Q=Question ID: "
+curl.exe -i "%API%/questions/search?query=Kafka&page=0&size=10"
+curl.exe -i "%API%/questions/elasticsearch?query=kafka"
+```
+
+POST returns 200. Look for `Q` in both result arrays. Retry the search after index refresh if necessary.
+
+**2 · Open twice**
+
+```bat
+curl.exe -i "%API%/questions/%Q%"
+```
+
+Wait for `View count incremented` in the application log. Repeat the command once and wait again. Expect two HTTP 200 responses. The detail JSON excludes views.
+
+**3 · Post an answer and edit it**
+
+```bat
+curl.exe -i "%API%/answers" -H "Content-Type: application/json" -d "{\"questionId\":\"%Q%\",\"content\":\"A consumer reads messages from a topic.\"}"
+```
+
+```bat
+set /p "A=Answer ID: "
+curl.exe -i "%API%/answers/%A%"
+```
+
+```bat
+curl.exe -i -X PUT "%API%/answers/%A%" -H "Content-Type: application/json" -d "{\"questionId\":\"%Q%\",\"content\":\"A consumer reads records from assigned partitions.\"}"
+```
+
+```bat
+curl.exe -i "%API%/answers/question/%Q%"
+curl.exe -i "%API%/answers/question/%Q%/count"
+curl.exe -i "%API%/answers/question/%Q%/latest"
+curl.exe -i "%API%/answers/question/%Q%/oldest"
+```
+
+Expect 201 on creation, 200 on edit and a count of 1 for the fresh question. Answer timestamps can be null because auditing is not enabled. The course accepts unverified parent IDs.
+
+**4 · Check validation**
+
+```bat
+curl.exe -i "%API%/answers" -H "Content-Type: application/json" -d "{\"content\":\"short\"}"
+```
+
+Expect 400. Answer creation uses `@Valid`. Question creation lacks the same annotation.
+
+**5 · Request page two**
+
+```bat
+curl.exe -i "%API%/questions" -H "Content-Type: application/json" -d "{\"title\":\"What is a consumer group?\",\"content\":\"Show how partitions are shared.\"}"
+```
+
+```bat
+curl.exe -fsS "%API%/questions?size=1"
+set /p "CURSOR=Copy createdAt without quotes: "
+curl.exe -G "%API%/questions" --data-urlencode "cursor=%CURSOR%" --data-urlencode "size=1"
+```
+
+Expect another ID when timestamps differ. A timestamp tie can skip a document. The first page is capped at ten by the repository.
+
+**End of shared walkthrough** · [Return to Docker](#docker-check) · [Return to Kubernetes](#cluster-check)
+
+### Inspect local storage
+
+```bat
+docker compose exec -T mongo mongosh quora_db --quiet --eval "db.questions.findOne({_id:ObjectId('%Q%')},{views:1})"
+curl.exe -fsS "http://localhost:9200/questions/_doc/%Q%"
+docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group view-count-consumer
+```
+
+For a new question and two sequential deliveries, expect `views: 1` due to the initialization bug. The index should contain the same ID. Stop the JVM with Ctrl+C in CMD 1 before Docker claims 8080.
+
+- [ ] **Check** · The edited answer belongs to Q. The question exists in MongoDB and Elasticsearch.  
+Next → [14 Docker image](#step-14-docker-image)
+
+## Step 14 Docker image
+
+Save the original Dockerfile. Keep the generated `gradlew` file in LF format for the Linux build stage. Run these commands from Windows CMD.
 
 **`Dockerfile`**
 
@@ -2530,58 +2930,54 @@ EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
-```bash
+```bat
 docker compose --profile app up -d --build app
-docker compose logs --tail=30 app
-# After startup
-curl -fsS http://localhost:8080/actuator/health/readiness
-curl -fsS "$API/answers/question/$Q" | jq
+docker compose logs --tail=40 app
+docker image inspect quora:local-v1 --format "{{.Id}}"
 ```
 
-The app now runs in Docker. Compose supplies the service names for Mongo, Kafka and Elasticsearch. The same question and answer remain available.
+### Docker check
 
-```bash
-# When finished locally. Named data volumes remain.
+```bat
+set "API=http://127.0.0.1:8080/api"
+curl.exe -fsS http://127.0.0.1:8080/actuator/health/readiness
+```
+
+After `UP`, run the [API walkthrough](#api-walkthrough). Check the asynchronous log after each read.
+
+```bat
+docker compose logs app | findstr /C:"View count incremented"
+```
+
+When finished, release the ports. Compose retains the named data volumes.
+
+```bat
 docker compose --profile app down
 ```
 
-<a id="s10"></a>
+- [ ] **Check** · The checkout uses the containerized API. Keep the image for kind.  
+Next → [15 Kubernetes](#step-15-kubernetes)
 
-## Step 10 · Deploy the course manifests in a lab cluster
+## Step 15 Kubernetes
 
-This optional step assumes an existing AKS lab, a private ACR the cluster can pull from, Azure CLI, Docker Buildx, kubectl and Linux amd64 nodes. Azure resources can incur charges. Use an isolated namespace with synthetic data.
+Install kind and kubectl. Use Docker Desktop with Linux containers. This lab uses a dedicated cluster, a private service and the locally built image.
 
 ```text
-Docker image --> ACR --> Deployment <-- HPA
-                             |
-                          app pods
-                        /    |    \
-                    Mongo  Kafka  Elasticsearch
-
-Redis is a separate course deployment.
-The supplied Java application does not call it.
+127.0.0.1:8081 --> port-forward --> quora-app-service:80
+                                           |
+                                    API pods :8080
+                                 /         |         \
+                             Mongo       Kafka     Elastic
 ```
 
-### Publish the image
+### Cluster and namespace
 
-Replace the registry name with your own. Check the subscription and cluster before pushing.
-
-```bash
-az account show --query name
-kubectl config current-context
-kubectl get nodes
-ACR=yourregistryname
-az acr login --name "$ACR"
-LOGIN=$(az acr show -n "$ACR" --query loginServer -o tsv)
-IMAGE="$LOGIN/quora-app:course-$(date +%s)"
-test -n "$LOGIN" && docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
+```bat
+kind create cluster --name quora-lab --wait 120s
+kind load docker-image quora:local-v1 --name quora-lab
+kubectl --context kind-quora-lab get nodes
+kubectl --context kind-quora-lab get storageclass
 ```
-
-### Create the namespace and dependencies
-
-Save each file, then apply it. Course folders 01–04 contain standalone Kubernetes examples. The Quora deployment starts with 00 and continues at 05.
-
-### Namespace
 
 **`k8s/00-namespace/namespace.yaml`**
 
@@ -2594,170 +2990,11 @@ metadata:
     app.kubernetes.io/part-of: quora-platform
 ```
 
-```bash
-kubectl apply -f k8s/00-namespace/namespace.yaml
+```bat
+kubectl --context kind-quora-lab -n quora apply -f k8s\00-namespace\namespace.yaml
 ```
 
-### Redis · optional and unused by Java
-
-**`k8s/05-redis/redis.yaml`**
-
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: redis
-  namespace: quora
-  labels:
-    app: redis
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: redis
-  template:
-    metadata:
-      labels:
-        app: redis
-    spec:
-      containers:
-        - name: redis
-          image: redis:7-alpine
-          ports:
-            - containerPort: 6379
-          resources:
-            requests:
-              cpu: 50m
-              memory: 64Mi
-            limits:
-              cpu: 200m
-              memory: 128Mi
-          readinessProbe:
-            exec:
-              command:
-                - redis-cli
-                - ping
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          livenessProbe:
-            exec:
-              command:
-                - redis-cli
-                - ping
-            initialDelaySeconds: 15
-            periodSeconds: 20
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: redis-service
-  namespace: quora
-  labels:
-    app: redis
-spec:
-  selector:
-    app: redis
-  ports:
-    - name: redis
-      port: 6379
-      targetPort: 6379
-```
-
-```bash
-kubectl apply -f k8s/05-redis/redis.yaml
-```
-
-### Kafka · single broker
-
-**`k8s/06-kafka/kafka.yaml`**
-
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: kafka
-  namespace: quora
-  labels:
-    app: kafka
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: kafka
-  template:
-    metadata:
-      labels:
-        app: kafka
-    spec:
-      containers:
-        - name: kafka
-          # bitnami/kafka was removed from Docker Hub; use bitnamilegacy or apache/kafka
-          image: bitnamilegacy/kafka:3.7.1
-          ports:
-            - containerPort: 9092
-          env:
-            - name: KAFKA_CFG_NODE_ID
-              value: "0"
-            - name: KAFKA_CFG_PROCESS_ROLES
-              value: controller,broker
-            - name: KAFKA_CFG_CONTROLLER_QUORUM_VOTERS
-              value: 0@127.0.0.1:9093
-            - name: KAFKA_CFG_LISTENERS
-              value: PLAINTEXT://:9092,CONTROLLER://:9093
-            - name: KAFKA_CFG_ADVERTISED_LISTENERS
-              value: PLAINTEXT://kafka-service:9092
-            - name: KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP
-              value: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-            - name: KAFKA_CFG_CONTROLLER_LISTENER_NAMES
-              value: CONTROLLER
-            - name: KAFKA_CFG_INTER_BROKER_LISTENER_NAME
-              value: PLAINTEXT
-            - name: KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE
-              value: "true"
-            - name: ALLOW_PLAINTEXT_LISTENER
-              value: "yes"
-          resources:
-            requests:
-              cpu: 200m
-              memory: 512Mi
-            limits:
-              cpu: "1"
-              memory: 1Gi
-          readinessProbe:
-            tcpSocket:
-              port: 9092
-            initialDelaySeconds: 30
-            periodSeconds: 10
-          livenessProbe:
-            tcpSocket:
-              port: 9092
-            initialDelaySeconds: 60
-            periodSeconds: 20
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: kafka-service
-  namespace: quora
-  labels:
-    app: kafka
-spec:
-  selector:
-    app: kafka
-  ports:
-    - name: kafka
-      port: 9092
-      targetPort: 9092
-```
-
-For one broker, set the consumer offsets replication factor to 1 in the running deployment. The original manifest above stays intact.
-
-```bash
-kubectl apply -f k8s/06-kafka/kafka.yaml
-kubectl -n quora set env deployment/kafka KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR=1
-```
-
-### MongoDB · requires a default storage class
+### MongoDB
 
 **`k8s/07-mongo/mongo.yaml`**
 
@@ -2848,11 +3085,18 @@ spec:
       targetPort: 27017
 ```
 
-```bash
-kubectl apply -f k8s/07-mongo/mongo.yaml
+```bat
+kubectl --context kind-quora-lab -n quora apply -f k8s\07-mongo\mongo.yaml
 ```
 
-### Elasticsearch · single node
+```bat
+kubectl --context kind-quora-lab -n quora get pvc
+kubectl --context kind-quora-lab -n quora rollout status deployment/mongodb --timeout=6m
+```
+
+The claim should become Bound. If it stays Pending, check the default storage class.
+
+### Elasticsearch
 
 **`k8s/08-elasticsearch/elasticsearch.yaml`**
 
@@ -2924,25 +3168,120 @@ spec:
       targetPort: 9200
 ```
 
-```bash
-kubectl apply -f k8s/08-elasticsearch/elasticsearch.yaml
+```bat
+kubectl --context kind-quora-lab -n quora apply -f k8s\08-elasticsearch\elasticsearch.yaml
 ```
 
-Wait for the databases and broker. Check image availability if Kafka shows `ImagePullBackOff`. The course references a legacy image.
+```bat
+kubectl --context kind-quora-lab -n quora rollout status deployment/elasticsearch --timeout=6m
+```
 
-```bash
-kubectl -n quora get pods,pvc
-for d in kafka mongodb elasticsearch; do
-  kubectl -n quora rollout status deployment/$d --timeout=6m
-done
-kubectl -n quora exec deployment/kafka -- \
-  /opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server kafka-service:9092 \
-  --create --if-not-exists --topic view-count-topic --partitions 3 --replication-factor 1
+### Kafka
+
+**Local change** · Use the Apache Kafka image from Compose and one broker. Only the internal listener is needed in kind.
+
+**`k8s/06-kafka/kafka.yaml`**
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  namespace: quora
+  labels:
+    app: kafka
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka
+  template:
+    metadata:
+      labels:
+        app: kafka
+    spec:
+      containers:
+      - name: kafka
+        image: apache/kafka:3.9.1
+        ports:
+        - containerPort: 9092
+        env:
+        - name: KAFKA_NODE_ID
+          value: '1'
+        - name: KAFKA_PROCESS_ROLES
+          value: broker,controller
+        - name: KAFKA_LISTENERS
+          value: INTERNAL://:9092,CONTROLLER://:9093
+        - name: KAFKA_ADVERTISED_LISTENERS
+          value: INTERNAL://kafka-service:9092
+        - name: KAFKA_CONTROLLER_LISTENER_NAMES
+          value: CONTROLLER
+        - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+          value: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+        - name: KAFKA_INTER_BROKER_LISTENER_NAME
+          value: INTERNAL
+        - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+          value: 1@localhost:9093
+        - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+          value: '1'
+        - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+          value: '1'
+        - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+          value: '1'
+        - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+          value: '0'
+        - name: KAFKA_NUM_PARTITIONS
+          value: '3'
+        - name: CLUSTER_ID
+          value: MkU3OEVBNTcwNTJENDM2Qk
+        - name: KAFKA_HEAP_OPTS
+          value: -Xms256m -Xmx512m
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: '1'
+            memory: 1Gi
+        readinessProbe:
+          tcpSocket:
+            port: 9092
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: 9092
+          initialDelaySeconds: 60
+          periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-service
+  namespace: quora
+  labels:
+    app: kafka
+spec:
+  selector:
+    app: kafka
+  ports:
+  - name: kafka
+    port: 9092
+    targetPort: 9092
+```
+
+```bat
+kubectl --context kind-quora-lab -n quora apply -f k8s\06-kafka\kafka.yaml
+```
+
+```bat
+kubectl --context kind-quora-lab -n quora rollout status deployment/kafka --timeout=6m
+kubectl --context kind-quora-lab -n quora exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-service:9092 --create --if-not-exists --topic view-count-topic --partitions 3 --replication-factor 1
 ```
 
 ### Deploy the application
 
-Save the original manifest. It contains a sample image and a public load balancer. Use the command below to substitute your image and a private ClusterIP in the applied copy. Keep the source file unchanged.
+**Local change** · Use `quora:local-v1` with image pulls disabled and ClusterIP for private access. The database starts empty.
 
 **`k8s/09-app/app.yaml`**
 
@@ -2982,9 +3321,8 @@ spec:
     spec:
       containers:
         - name: quora-app
-          # Replace with your Azure Container Registry image before deploying.
-          image: demoquoraacr.azurecr.io/quora-app:v2
-          imagePullPolicy: IfNotPresent
+          image: quora:local-v1
+          imagePullPolicy: Never
           ports:
             - containerPort: 8080
           envFrom:
@@ -3026,7 +3364,7 @@ metadata:
   labels:
     app: quora-app
 spec:
-  type: LoadBalancer
+  type: ClusterIP
   selector:
     app: quora-app
   ports:
@@ -3035,18 +3373,49 @@ spec:
       targetPort: 8080
 ```
 
-```bash
-test -n "$IMAGE" && sed -e "s|demoquoraacr.azurecr.io/quora-app:v2|$IMAGE|" \
-  -e 's/type: LoadBalancer/type: ClusterIP/' k8s/09-app/app.yaml | kubectl apply -f -
-kubectl -n quora rollout status deployment/quora-app --timeout=7m
-kubectl -n quora port-forward svc/quora-app-service 8081:80
+```bat
+kubectl --context kind-quora-lab -n quora apply -f k8s\09-app\app.yaml
 ```
 
-In another shell run `curl -fsS http://localhost:8081/actuator/health/readiness`. Repeat step 6 with `API=http://localhost:8081/api`. The cluster has a separate database. Use fresh IDs.
+```bat
+kubectl --context kind-quora-lab -n quora rollout status deployment/quora-app --timeout=7m
+kubectl --context kind-quora-lab -n quora get pods,svc
+```
 
-### Apply the autoscaler
+### Cluster check
 
-The HPA targets the app deployment. At 250m requested CPU, the 40% target is 100m average per pod.
+**CMD 1** · Keep port forwarding open.
+
+```bat
+kubectl --context kind-quora-lab -n quora port-forward svc/quora-app-service 8081:80
+```
+
+**CMD 2**
+
+```bat
+set "API=http://127.0.0.1:8081/api"
+curl.exe -fsS http://127.0.0.1:8081/actuator/health/readiness
+```
+
+After `UP`, run the [API walkthrough](#api-walkthrough). Keep the 8081 URL. A different pod may handle each event.
+
+```bat
+kubectl --context kind-quora-lab -n quora logs -l app=quora-app --prefix=true --tail=80
+kubectl --context kind-quora-lab -n quora exec deployment/mongodb -- mongosh quora_db --quiet --eval "db.questions.findOne({_id:ObjectId('%Q%')},{views:1})"
+```
+
+- [ ] **Check** · The edited answer and Mongo view count are visible. Stop forwarding with Ctrl+C.  
+Next → [16 Scaling and ACR](#step-16-scaling-and-acr)
+
+## Step 16 Scaling and ACR
+
+### Horizontal Pod Autoscaler
+
+Run `kubectl top` first. If CPU metrics are unavailable, skip this optional exercise until the cluster has a working metrics server.
+
+```bat
+kubectl --context kind-quora-lab -n quora top pods
+```
 
 **`k8s/09-app/hpa.yaml`**
 
@@ -3079,10 +3448,139 @@ spec:
       stabilizationWindowSeconds: 60
 ```
 
-```bash
-kubectl apply -f k8s/09-app/hpa.yaml
-kubectl -n quora top pods
-kubectl -n quora get hpa
+```bat
+kubectl --context kind-quora-lab -n quora apply -f k8s\09-app\hpa.yaml
+kubectl --context kind-quora-lab -n quora get hpa
+kubectl --context kind-quora-lab -n quora describe hpa quora-app-hpa
 ```
 
-Expect a range of 2–6 replicas. Unknown CPU values require checking the metrics API. Stop port forwarding with Ctrl+C. Review and remove only resources created for this lab. Stopping the terminal does not stop Azure billing.
+At a request of 250m CPU per pod, 40% is 100m. With two pods at 80% utilization the simplified recommendation is four. Verify the actual replica count. Unknown metrics do not prove scaling.
+
+### Optional Redis deployment
+
+This standalone course exercise checks connectivity. No Java cache is wired into the project.
+
+**`k8s/05-redis/redis.yaml`**
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: quora
+  labels:
+    app: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            initialDelaySeconds: 15
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-service
+  namespace: quora
+  labels:
+    app: redis
+spec:
+  selector:
+    app: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+```
+
+```bat
+kubectl --context kind-quora-lab -n quora apply -f k8s\05-redis\redis.yaml
+```
+
+```bat
+kubectl --context kind-quora-lab -n quora rollout status deployment/redis --timeout=3m
+kubectl --context kind-quora-lab -n quora exec deployment/redis -- redis-cli ping
+```
+
+Expect `PONG`.
+
+### Optional Azure Container Registry
+
+Only use this section to publish the image to your own registry. It requires Azure CLI, a signed-in account and push access. Azure charges can apply. Use an unused version tag.
+
+```bat
+az account show --query name
+set /p "ACR=Registry name: "
+az acr login --name %ACR%
+az acr show --name %ACR% --query loginServer -o tsv
+set /p "LOGIN=Paste login server: "
+set /p "TAG=New version tag: "
+docker tag quora:local-v1 %LOGIN%/quora-app:%TAG%
+docker push %LOGIN%/quora-app:%TAG%
+az acr repository show-tags --name %ACR% --repository quora-app -o table
+```
+
+The local workload still uses the kind image. For AKS, configure registry pull access, replace the image with the ACR reference and change `imagePullPolicy` to `IfNotPresent`.
+
+### Troubleshooting
+
+| Symptom | First check |
+|---|---|
+| Startup fails | Verify the three dependencies and Elasticsearch readiness. |
+| Search misses a saved ID | Compare Mongo and the index. Retry after refresh. A failed write can require reindexing. |
+| View count is low | Check consumer lag, the first-event bug and concurrent read-modify-save operations. |
+| Delete returns 404 | The course uses switchIfEmpty after a void delete. Verify the row before retrying. |
+| Image missing in kind | Load the exact local image tag into quora-lab. |
+| Browser cannot connect | Restart the port forward after replacing pods. |
+
+```bat
+kubectl --context kind-quora-lab -n quora get pods,pvc
+kubectl --context kind-quora-lab -n quora get events --sort-by=.metadata.creationTimestamp
+```
+
+For a new local build, rebuild and load a fresh tag before updating the deployment.
+
+```bat
+gradlew.bat classes
+docker build -t quora:local-v2 .
+kind load docker-image quora:local-v2 --name quora-lab
+```
+
+```bat
+kubectl --context kind-quora-lab -n quora set image deployment/quora-app quora-app=quora:local-v2
+kubectl --context kind-quora-lab -n quora rollout status deployment/quora-app --timeout=7m
+```
+
+Update the manifest tag before reapplying. Repeat the [cluster check](#cluster-check). Delete the disposable cluster with `kind delete cluster --name quora-lab` only when you want to discard its data.
+
+[Return to project setup](#step-1-project-setup)
