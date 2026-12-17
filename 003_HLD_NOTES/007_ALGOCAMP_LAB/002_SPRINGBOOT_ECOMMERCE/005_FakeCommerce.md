@@ -339,68 +339,66 @@ Next → [2 Class relationships](#step-2-class-relationships)
 
 ## Step 2 Class relationships
 
-### Read the numbers at each end
+### The finished model
 
-**1** means exactly one. `0..*` means zero or more. The foreign key (FK) on the many side points to the primary key (PK) on the one side.
-
-### A · One category can contain many products
+Read each vertical line from top to bottom. **1** means exactly one parent. `0..*` means a parent can have zero or more children. `<|--` means the listed classes extend `BaseEntity`. Dots connect a field to its enum type.
 
 ```text
-+-----------------+                 +------------------------+
-|     Category    | 1 -------- 0..* |        Product         |
-+-----------------+                 +------------------------+
-| id  [PK]        |                 | category_id  [FK]      |
-+-----------------+                 +------------------------+
+BaseEntity <|-- Category, Product, Order, OrderProducts, Review
+
++-----------------------------+          +-----------------------------+
+|           Category          |          |      OrderStatus (enum)     |
++-----------------------------+          +-----------------------------+
+| - String name               |          | PENDING      SHIPPED        |
++-----------------------------+          +-----------------------------+
+| + getName() : String        |          | DELIVERED    CANCELLED      |
++-----------------------------+          +-----------------------------+
+              | 1                                      .
+              | category_id                            . type of status
+              | 0..*                                   .
++-----------------------------+          +-----------------------------+
+|           Product           |          |            Order            |
++-----------------------------+          +-----------------------------+
+| - String title              |          | - OrderStatus status        |
+| - BigDecimal price          |          |   stored as an ordinal      |
+| - Category category         |          |   in orders.status          |
++-----------------------------+          +-----------------------------+
+| + getCategory() : Category  |          | + getStatus() : OrderStatus |
++-----------------------------+          +-----------------------------+
+   | 1               | 1                          | 1             1 |
+   |                 | product_id                 | order_id        |
+   |                 | 0..*                       | 0..*            |
+   |         +--------------------------------------------+         |
+   |         |               OrderProducts                |         |
+   |         +--------------------------------------------+         |
+   |         | - Product product       - Order order      |         |
+   |         | - Integer quantity                         |         |
+   |         +--------------------------------------------+         |
+   |         | + getQuantity() : Integer                  |         |
+   |         +--------------------------------------------+         |
+   | product_id                                           order_id  |
+   | 0..*                                                      0..* |
++----------------------------------------------------------------------+
+|                                Review                                |
++----------------------------------------------------------------------+
+| - Product product                        - Order order               |
+| - BigDecimal rating                      - String comment            |
++----------------------------------------------------------------------+
+| + getProduct() : Product                 + getOrder() : Order        |
++----------------------------------------------------------------------+
 ```
 
-| Category ID | Product ID | Product |
-|---|---|---|
-| 10 | 101 | Keyboard |
-| 10 | 102 | Mouse |
+### Build one class at a time
 
-Both products belong to Electronics (10). A new category can start empty. Each saved product must have one category.
-
-### B · An order contains lines, and each line names one product
-
-```text
-+-----------------+                 +------------------------+
-|      Order      | 1 -------- 0..* |     OrderProducts      |
-+-----------------+                 +------------------------+
-| id  [PK]        |                 | order_id  [FK]         |
-+-----------------+                 +------------------------+
-
-+-----------------+                 +------------------------+
-|     Product     | 1 -------- 0..* |     OrderProducts      |
-+-----------------+                 +------------------------+
-| id  [PK]        |                 | product_id  [FK]       |
-+-----------------+                 +------------------------+
-```
-
-| Order ID | Product ID | Quantity |
-|---|---|---:|
-| 501 | 101 · Keyboard | 2 |
-| 501 | 102 · Mouse | 1 |
-| 502 | 101 · Keyboard | 4 |
-
-Read down the first column. Order 501 has two lines. Read down the second. Keyboard 101 appears in two orders. This is **many-to-many through OrderProducts**. Each line stores its own quantity.
-
-### C · Each review belongs to one order and one product
-
-```text
-+-----------------+                 +------------------------+
-|      Order      | 1 -------- 0..* |         Review         |
-+-----------------+                 +------------------------+
-| id  [PK]        |                 | order_id  [FK]         |
-+-----------------+                 +------------------------+
-
-+-----------------+                 +------------------------+
-|     Product     | 1 -------- 0..* |         Review         |
-+-----------------+                 +------------------------+
-| id  [PK]        |                 | product_id  [FK]       |
-+-----------------+                 +------------------------+
-```
-
-Review 901 can refer to order 501 and keyboard 101. Both keys sit in the same review row. The two foreign keys alone cannot prove that the order contains the product.
+| Add | What changes |
+|---|---|
+| [05 · BaseEntity](#05--baseentityjava) | Share IDs and timestamps. |
+| [06 · Category](#06--categoryjava) | Create the first entity. |
+| [07 · Product](#07--productjava) | Connect each product to one category. |
+| [08 · OrderStatus](#08--orderstatusjava) | Define the possible order states. |
+| [09 · Order](#09--orderjava) | Give the order a status. |
+| [10 · OrderProducts](#10--orderproductsjava) | Connect orders and products through a line with quantity. |
+| [11 · Review](#11--reviewjava) | Attach feedback to both an order and a product. |
 
 ### Match the diagram to the Java fields
 
@@ -661,17 +659,18 @@ public class BaseEntity {
 Start with the parent. Deletion sets deleted_at and normal reads skip that row.
 
 ```text
-+--------------------------------+
-|            Category            |
-+--------------------------------+
-| - Long id (inherited)          |
-| - String name                  |
-+--------------------------------+
-| + getName() : String           |
-+--------------------------------+
+BaseEntity <|-- Category
 
-Category  1 ------ 0..* Product         via category_id
++-----------------------------+
+|           Category          |
++-----------------------------+
+| - String name               |
++-----------------------------+
+| + getName() : String        |
++-----------------------------+
 ```
+
+**Try it mentally.** Electronics (`10`) has zero products. Its ID and timestamps come from `BaseEntity`.
 
 **`src/main/java/com/example/FakeCommerce/schema/Category.java`**
 
@@ -715,20 +714,30 @@ Many products can share one category. Product owns the join column. Category nee
 **Fix** · Exclude the lazy category from direct JSON serialization. The details DTO exposes its name.
 
 ```text
-+--------------------------------+
-|            Product             |
-+--------------------------------+
-| - Long id (inherited)          |
-| - String title                 |
-| - BigDecimal price             |
-| - Category category            |
-+--------------------------------+
-| + getCategory() : Category     |
-+--------------------------------+
+BaseEntity <|-- Category, Product
 
-Category  1 ------ 0..* Product         via category_id
-products.category_id  --->  categories.id
++-----------------------------+
+|           Category          |
++-----------------------------+
+| - String name               |
++-----------------------------+
+| + getName() : String        |
++-----------------------------+
+              | 1
+              | category_id
+              | 0..*
++-----------------------------+
+|           Product           |
++-----------------------------+
+| - String title              |
+| - BigDecimal price          |
+| - Category category         |
++-----------------------------+
+| + getCategory() : Category  |
++-----------------------------+
 ```
+
+**First association.** Keyboard (`101`) and Mouse (`102`) both store `category_id = 10`. Follow either product back to Electronics.
 
 **`src/main/java/com/example/FakeCommerce/schema/Product.java`**
 
@@ -793,28 +802,30 @@ public class Product extends BaseEntity {
 The first constant is PENDING. Existing rows depend on the ordinal positions.
 
 ```text
- +----------------------------+
- |        OrderStatus         |
- +----------------------------+
- | PENDING                    |
- | SHIPPED                    |
- | DELIVERED                  |
- | CANCELLED                  |
- +----------------------------+
- | + values() : OrderStatus[] |
- +----------------------------+
-               |
-            used by
-               |
-               v
-+------------------------------+
-|            Order             |
-+------------------------------+
-| - OrderStatus status         |
-+------------------------------+
-| + getStatus() : OrderStatus  |
-+------------------------------+
+BaseEntity <|-- Category, Product
+
++-----------------------------+          +-----------------------------+
+|           Category          |          |      OrderStatus (enum)     |
++-----------------------------+          +-----------------------------+
+| - String name               |          | PENDING      SHIPPED        |
++-----------------------------+          +-----------------------------+
+| + getName() : String        |          | DELIVERED    CANCELLED      |
++-----------------------------+          +-----------------------------+
+              | 1
+              | category_id
+              | 0..*
++-----------------------------+
+|           Product           |
++-----------------------------+
+| - String title              |
+| - BigDecimal price          |
+| - Category category         |
++-----------------------------+
+| + getCategory() : Category  |
++-----------------------------+
 ```
+
+**Enum only.** `PENDING` has ordinal `0`. The next class will use it as a field type.
 
 **`src/main/java/com/example/FakeCommerce/schema/OrderStatus.java`**
 
@@ -836,18 +847,30 @@ Save the header before assembling the lines.
 **Fix** · Map the ordinal explicitly to the SMALLINT in V1. Keep the enum order stable.
 
 ```text
-+--------------------------------+
-|             Order              |
-+--------------------------------+
-| - Long id (inherited)          |
-| - OrderStatus status           |
-+--------------------------------+
-| + getStatus() : OrderStatus    |
-+--------------------------------+
+BaseEntity <|-- Category, Product, Order
 
-Order     1 ------ 0..* OrderProducts   via order_id
-Order     1 ------ 0..* Review          via order_id
++-----------------------------+          +-----------------------------+
+|           Category          |          |      OrderStatus (enum)     |
++-----------------------------+          +-----------------------------+
+| - String name               |          | PENDING      SHIPPED        |
++-----------------------------+          +-----------------------------+
+| + getName() : String        |          | DELIVERED    CANCELLED      |
++-----------------------------+          +-----------------------------+
+              | 1                                      .
+              | category_id                            . type of status
+              | 0..*                                   .
++-----------------------------+          +-----------------------------+
+|           Product           |          |            Order            |
++-----------------------------+          +-----------------------------+
+| - String title              |          | - OrderStatus status        |
+| - BigDecimal price          |          |   stored as an ordinal      |
+| - Category category         |          |   in orders.status          |
++-----------------------------+          +-----------------------------+
+| + getCategory() : Category  |          | + getStatus() : OrderStatus |
++-----------------------------+          +-----------------------------+
 ```
+
+**Order 501** starts as `PENDING`. There is still no link to Keyboard or Mouse.
 
 **`src/main/java/com/example/FakeCommerce/schema/Order.java`**
 
@@ -891,21 +914,49 @@ public class Order extends BaseEntity {
 Each row points to exactly one order and one product. The two ManyToOne mappings own both foreign keys.
 
 ```text
-+--------------------------------+
-|         OrderProducts          |
-+--------------------------------+
-| - Order order                  |
-| - Product product              |
-| - Integer quantity             |
-+--------------------------------+
-| + getOrder() : Order           |
-| + getProduct() : Product       |
-| + getQuantity() : Integer      |
-+--------------------------------+
+BaseEntity <|-- Category, Product, Order, OrderProducts
 
-Order     1 ------ 0..* OrderProducts   via order_id
-Product   1 ------ 0..* OrderProducts   via product_id
++-----------------------------+          +-----------------------------+
+|           Category          |          |      OrderStatus (enum)     |
++-----------------------------+          +-----------------------------+
+| - String name               |          | PENDING      SHIPPED        |
++-----------------------------+          +-----------------------------+
+| + getName() : String        |          | DELIVERED    CANCELLED      |
++-----------------------------+          +-----------------------------+
+              | 1                                      .
+              | category_id                            . type of status
+              | 0..*                                   .
++-----------------------------+          +-----------------------------+
+|           Product           |          |            Order            |
++-----------------------------+          +-----------------------------+
+| - String title              |          | - OrderStatus status        |
+| - BigDecimal price          |          |   stored as an ordinal      |
+| - Category category         |          |   in orders.status          |
++-----------------------------+          +-----------------------------+
+| + getCategory() : Category  |          | + getStatus() : OrderStatus |
++-----------------------------+          +-----------------------------+
+                     | 1                          | 1
+                     | product_id                 | order_id
+                     | 0..*                       | 0..*
+             +--------------------------------------------+
+             |               OrderProducts                |
+             +--------------------------------------------+
+             | - Product product       - Order order      |
+             | - Integer quantity                         |
+             +--------------------------------------------+
+             | + getQuantity() : Integer                  |
+             +--------------------------------------------+
 ```
+
+**Now the order and product are connected.** Each row below is one `OrderProducts` object.
+
+| order_id | product_id | quantity |
+|---:|---|---:|
+| 501 | 101 · Keyboard | 2 |
+| 501 | 102 · Mouse | 1 |
+| 502 | 101 · Keyboard | 4 |
+
+Order 501 has two lines and three units. Keyboard 101 appears in two orders. Together these two one-to-many relationships give **many-to-many** between orders and products.
 
 **`src/main/java/com/example/FakeCommerce/schema/OrderProducts.java`**
 
@@ -959,21 +1010,53 @@ Two foreign keys enforce that both parents exist. They do not prove the product 
 **Fix** · Map comment to TEXT as declared in V3.
 
 ```text
-+--------------------------------+
-|             Review             |
-+--------------------------------+
-| - Order order                  |
-| - Product product              |
-| - BigDecimal rating            |
-| - String comment               |
-+--------------------------------+
-| + getOrder() : Order           |
-| + getProduct() : Product       |
-+--------------------------------+
+BaseEntity <|-- Category, Product, Order, OrderProducts, Review
 
-Order     1 ------ 0..* Review          via order_id
-Product   1 ------ 0..* Review          via product_id
++-----------------------------+          +-----------------------------+
+|           Category          |          |      OrderStatus (enum)     |
++-----------------------------+          +-----------------------------+
+| - String name               |          | PENDING      SHIPPED        |
++-----------------------------+          +-----------------------------+
+| + getName() : String        |          | DELIVERED    CANCELLED      |
++-----------------------------+          +-----------------------------+
+              | 1                                      .
+              | category_id                            . type of status
+              | 0..*                                   .
++-----------------------------+          +-----------------------------+
+|           Product           |          |            Order            |
++-----------------------------+          +-----------------------------+
+| - String title              |          | - OrderStatus status        |
+| - BigDecimal price          |          |   stored as an ordinal      |
+| - Category category         |          |   in orders.status          |
++-----------------------------+          +-----------------------------+
+| + getCategory() : Category  |          | + getStatus() : OrderStatus |
++-----------------------------+          +-----------------------------+
+   | 1               | 1                          | 1             1 |
+   |                 | product_id                 | order_id        |
+   |                 | 0..*                       | 0..*            |
+   |         +--------------------------------------------+         |
+   |         |               OrderProducts                |         |
+   |         +--------------------------------------------+         |
+   |         | - Product product       - Order order      |         |
+   |         | - Integer quantity                         |         |
+   |         +--------------------------------------------+         |
+   |         | + getQuantity() : Integer                  |         |
+   |         +--------------------------------------------+         |
+   | product_id                                           order_id  |
+   | 0..*                                                      0..* |
++----------------------------------------------------------------------+
+|                                Review                                |
++----------------------------------------------------------------------+
+| - Product product                        - Order order               |
+| - BigDecimal rating                      - String comment            |
++----------------------------------------------------------------------+
+| + getProduct() : Product                 + getOrder() : Order        |
++----------------------------------------------------------------------+
 ```
+
+**Follow the outer lines.** Review `901` stores `product_id = 101` and `order_id = 501`. The inner lines still represent the items purchased.
+
+**Check your understanding.** Could order 502 receive a review for Mouse 102? Both IDs exist, so the two foreign keys allow it. To enforce verified purchases, check for the pair `(502, 102)` in `order_products`. It is missing in the example above.
 
 **`src/main/java/com/example/FakeCommerce/schema/Review.java`**
 
